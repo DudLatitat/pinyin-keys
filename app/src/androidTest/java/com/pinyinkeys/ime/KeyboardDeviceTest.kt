@@ -41,6 +41,9 @@ class KeyboardDeviceTest {
     }
 
     @Before fun open() {
+        // Start each test with nothing learned (like "Forget everything learned" in the app);
+        // the keyboard reloads its learned data when it opens next.
+        Settings(InstrumentationRegistry.getInstrumentation().targetContext).forgetAllLearning()
         scenario = ActivityScenario.launch(TestFieldActivity::class.java)
         // Wait for the keyboard, then for its dictionaries to load in the background.
         assertTrue("keyboard didn't open", device.wait(Until.hasObject(By.text("English")), 15_000))
