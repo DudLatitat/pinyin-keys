@@ -109,8 +109,8 @@ class KeyboardExploreTest {
         open("emoji")
         tapDesc("Emoji")
         shot("panel")
-        tap("😀")
-        assertTrue("got \"${text()}\"", text().contains("😀"))
+        tap("😂")  // (😀 is also the Smileys tab's icon)
+        assertTrue("got \"${text()}\"", text().contains("😂"))
     }
 
     @Test fun emojiSearch() {
@@ -154,7 +154,7 @@ class KeyboardExploreTest {
         tap("?")
         assertEquals("?", text())
         tap("ABC")
-        assertTrue("letters didn't come back", device.hasObject(By.text("q")))
+        assertTrue("letters didn't come back", waitFind("q") != null)
     }
 
     @Test fun shiftKey() {

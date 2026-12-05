@@ -3,6 +3,13 @@ A personal Android keyboard that shows Chinese and pinyin for the English you ty
 **Install:** download `pinyin-keys-<version>.apk` below, open it on the phone, then turn on
 Pinyin Keys in the system keyboard settings. Add your Claude API key in the Pinyin Keys app.
 
+## New in 1.11.3
+- Fixed: the keyboard stayed on the symbols page, emoji or editing panel when you moved
+  to another text box. Every new text box now starts on the letters.
+- The on-device test run grew to 24 checks (Chinese typing, emoji and emoji search,
+  predictions, hints, symbols, shift, capitals, panels, glide, one-handed, number and
+  password fields).
+
 ## New in 1.11.2
 - Fixed: tapping "tap to undo" did nothing when the corrected word was followed by a comma
   or full stop ("teh," → "the,"). It now puts back what you typed and keeps the punctuation.
