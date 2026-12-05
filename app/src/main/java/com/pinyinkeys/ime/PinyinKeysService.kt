@@ -693,11 +693,15 @@ class PinyinKeysService : InputMethodService(),
         lastAutocorrect = null
         correctionNotice.value = null
         val ic = currentInputConnection ?: return false
-        val before = ic.getTextBeforeCursor(corrected.length + 1, 0)?.toString()
-        if (before != "$corrected ") return false
+        // The correction is followed by a space, or by punctuation ("the," / "the, " /
+        // "the. "): put back what you typed and keep the punctuation.
+        val before = ic.getTextBeforeCursor(corrected.length + 2, 0)?.toString() ?: return false
+        val after = listOf(" ", ",", ".", "?", "!", ":", ";", ", ", ". ", "? ", "! ", ": ", "; ")
+            .sortedByDescending { it.length }.firstOrNull { before.endsWith(corrected + it) } ?: return false
         markOwnEdit()
-        ic.deleteSurroundingText(corrected.length + 1, 0)
-        ic.commitText(original, 1)
+        ic.deleteSurroundingText(corrected.length + after.length, 0)
+        // A plain space is dropped so you can keep typing the word; punctuation stays.
+        ic.commitText(original + (if (after == " ") "" else after), 1)
         keepWord(original)  // you undid it, so don't correct this word again
         // A wrong learned fix or pick: forget it.
         fixBook.remove(original.lowercase())

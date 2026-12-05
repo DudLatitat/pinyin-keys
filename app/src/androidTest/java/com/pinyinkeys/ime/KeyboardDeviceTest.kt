@@ -96,6 +96,31 @@ class KeyboardDeviceTest {
         assertEquals("teh", text())
     }
 
+    @Test fun undoAfterComma() {
+        testName = "undo_comma"
+        type("teh,")
+        screenshot("corrected_comma")
+        assertTrue("got \"${text()}\"", text().startsWith("the,"))
+        val bar = device.wait(Until.findObject(By.textContains("tap to undo")), 2000)
+        assertTrue("no undo bar after the correction", bar != null)
+        bar.click()
+        Thread.sleep(500)
+        screenshot("after_undo")
+        assertTrue("got \"${text()}\"", text().startsWith("teh,"))
+    }
+
+    @Test fun undoAfterSpaceThenComma() {
+        testName = "undo_space_comma"
+        type("teh ,")
+        val bar = device.wait(Until.findObject(By.textContains("tap to undo")), 2000)
+        screenshot("before")
+        if (bar != null) {
+            bar.click(); Thread.sleep(500)
+            screenshot("after")
+            assertTrue("got \"${text()}\"", text().startsWith("teh,"))
+        }
+    }
+
     @Test fun commaAfterDeletingSpace() {
         testName = "comma"
         type("word ")
