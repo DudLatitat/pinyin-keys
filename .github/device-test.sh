@@ -6,6 +6,8 @@ OUT=device-results
 mkdir -p "$OUT"
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# Start from a fresh keyboard (nothing learned from earlier runs).
+adb shell pm clear com.pinyinkeys.ime > /dev/null
 adb shell screenrecord --bit-rate 2000000 --time-limit 170 /sdcard/run.mp4 &
 REC=$!
 adb shell am instrument -w -r com.pinyinkeys.ime.test/androidx.test.runner.AndroidJUnitRunner > "$OUT/report.txt" 2>&1

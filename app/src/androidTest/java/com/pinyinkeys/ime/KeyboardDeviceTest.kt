@@ -98,26 +98,28 @@ class KeyboardDeviceTest {
 
     @Test fun undoAfterComma() {
         testName = "undo_comma"
-        type("teh,")
+        // A different typo in each test: undoing one teaches the keyboard to keep it.
+        type("adn,")
         screenshot("corrected_comma")
-        assertTrue("got \"${text()}\"", text().startsWith("the,"))
+        assertTrue("got \"${text()}\"", text().startsWith("and,"))
         val bar = device.wait(Until.findObject(By.textContains("tap to undo")), 2000)
         assertTrue("no undo bar after the correction", bar != null)
         bar.click()
         Thread.sleep(500)
         screenshot("after_undo")
-        assertTrue("got \"${text()}\"", text().startsWith("teh,"))
+        assertTrue("got \"${text()}\"", text().startsWith("adn,"))
     }
 
     @Test fun undoAfterSpaceThenComma() {
         testName = "undo_space_comma"
-        type("teh ,")
+        type("becuase ,")
+        assertTrue("got \"${text()}\"", text().startsWith("because,"))
         val bar = device.wait(Until.findObject(By.textContains("tap to undo")), 2000)
         screenshot("before")
         if (bar != null) {
             bar.click(); Thread.sleep(500)
             screenshot("after")
-            assertTrue("got \"${text()}\"", text().startsWith("teh,"))
+            assertTrue("got \"${text()}\"", text().startsWith("becuase,"))
         }
     }
 
