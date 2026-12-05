@@ -13,6 +13,8 @@ android {
     defaultConfig {
         applicationId = "com.pinyinkeys.ime"
         minSdk = 26
+        // Runs the on-device tests in app/src/androidTest (see .github/workflows/device-test.yml).
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 35
         // versionCode must go up for every install-over-update: CI uses its run number.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 2
@@ -82,4 +84,9 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
     // Unit tests only (not in the app): JUnit 4.
     testImplementation("junit:junit:4.13.2")
+    // On-device tests only (not in the app): run on an emulator in CI, tapping the real keys.
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }
