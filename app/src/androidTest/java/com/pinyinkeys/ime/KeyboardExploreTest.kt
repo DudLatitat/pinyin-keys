@@ -44,17 +44,6 @@ class KeyboardExploreTest {
         Thread.sleep(4000)
     }
 
-    /** On a failed check, also save what the screen's accessibility tree looked like. */
-    @get:org.junit.Rule val dumpOnFail = object : org.junit.rules.TestWatcher() {
-        override fun failed(e: Throwable?, description: org.junit.runner.Description?) {
-            runCatching {
-                val dir = File(inst.targetContext.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
-                shot("FAILED")
-                device.dumpWindowHierarchy(File(dir, "x_${name}_hierarchy.xml"))
-            }
-        }
-    }
-
     /** Finds text on screen: exact, then case-insensitive, then "contains". */
     private fun find(label: String) =
         device.findObject(By.text(label)) ?: device.findObject(By.text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label), java.util.regex.Pattern.CASE_INSENSITIVE)))
@@ -66,7 +55,15 @@ class KeyboardExploreTest {
         return null
     }
 
-    @After fun close() { scenario?.close() }
+    @After fun close() {
+        // Save the screen and its accessibility tree before closing (for failed tests).
+        runCatching {
+            val dir = File(inst.targetContext.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+            shot("end")
+            device.dumpWindowHierarchy(File(dir, "x_${name}_tree.xml"))
+        }
+        scenario?.close()
+    }
 
     private fun text(): String { var t = ""; scenario!!.onActivity { t = it.field.text.toString() }; return t }
 
