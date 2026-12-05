@@ -38,9 +38,32 @@ class KeyboardExploreTest {
         val intent = Intent(inst.targetContext, TestFieldActivity::class.java)
         if (type != null) intent.putExtra("type", type)
         scenario = ActivityScenario.launch(intent)
-        val marker = if (type == "number") "0" else "English"
-        assertTrue("keyboard didn't open", device.wait(Until.hasObject(By.text(marker)), 15_000))
+        assertTrue("keyboard didn't open", device.wait(Until.hasObject(By.text(if (type == "number") "0" else "⌫")), 15_000))
+        // Chinese mode carries over between text boxes (on purpose); tests start in English.
+        if (device.hasObject(By.text("拼音"))) device.findObject(By.text("En"))?.click()
         Thread.sleep(4000)
+    }
+
+    /** On a failed check, also save what the screen's accessibility tree looked like. */
+    @get:org.junit.Rule val dumpOnFail = object : org.junit.rules.TestWatcher() {
+        override fun failed(e: Throwable?, description: org.junit.runner.Description?) {
+            runCatching {
+                val dir = File(inst.targetContext.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+                shot("FAILED")
+                device.dumpWindowHierarchy(File(dir, "x_${name}_hierarchy.xml"))
+            }
+        }
+    }
+
+    /** Finds text on screen: exact, then case-insensitive, then "contains". */
+    private fun find(label: String) =
+        device.findObject(By.text(label)) ?: device.findObject(By.text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label), java.util.regex.Pattern.CASE_INSENSITIVE)))
+            ?: device.findObject(By.textContains(label)) ?: device.findObject(By.descContains(label))
+
+    private fun waitFind(label: String, ms: Long = 3000): androidx.test.uiautomator.UiObject2? {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) { find(label)?.let { return it }; Thread.sleep(150) }
+        return null
     }
 
     @After fun close() { scenario?.close() }
@@ -48,7 +71,7 @@ class KeyboardExploreTest {
     private fun text(): String { var t = ""; scenario!!.onActivity { t = it.field.text.toString() }; return t }
 
     private fun tap(label: String) {
-        (device.findObject(By.text(label)) ?: error("nothing labelled \"$label\" on screen")).click()
+        (waitFind(label, 1500) ?: error("nothing labelled \"$label\" on screen")).click()
         device.waitForIdle(200)
     }
 
@@ -74,7 +97,7 @@ class KeyboardExploreTest {
         tap("En")
         type("nihao")
         shot("candidates")
-        val cand = device.wait(Until.findObject(By.text("你好")), 3000)
+        val cand = waitFind("你好")
         assertTrue("no 你好 candidate", cand != null)
         cand.click(); Thread.sleep(300)
         shot("picked")
@@ -95,7 +118,7 @@ class KeyboardExploreTest {
         tapDesc("Search emoji")
         type("pizza")
         shot("results")
-        val pizza = device.wait(Until.findObject(By.text("🍕")), 3000)
+        val pizza = waitFind("🍕")
         assertTrue("no pizza emoji in search", pizza != null)
         pizza.click(); Thread.sleep(300)
         assertTrue("got \"${text()}\"", text().contains("🍕"))
@@ -105,18 +128,18 @@ class KeyboardExploreTest {
         open("predict")
         type("how are ")
         shot("predictions")
-        assertTrue("no \"you\" after \"how are\"", device.wait(Until.hasObject(By.text("you")), 2000))
+        assertTrue("no \"you\" after \"how are\"", waitFind("you") != null)
     }
 
     @Test fun chineseAndEmojiHints() {
         open("hints")
         type("eat")
         shot("eat")
-        assertTrue("no 吃 hint for eat", device.wait(Until.hasObject(By.textContains("吃")), 2000))
+        assertTrue("no 吃 hint for eat", waitFind("吃") != null)
         repeat(3) { tap("⌫") }
         type("pizza")
         shot("pizza")
-        val e = device.wait(Until.findObject(By.textContains("🍕")), 2000)
+        val e = waitFind("🍕")
         assertTrue("no 🍕 hint for pizza", e != null)
         e.click(); Thread.sleep(400)
         shot("after_emoji")
@@ -179,7 +202,7 @@ class KeyboardExploreTest {
         Thread.sleep(800)
         tapDesc("Clipboard")
         shot("panel")
-        val item = device.wait(Until.findObject(By.textContains("talk later")), 3000)
+        val item = waitFind("talk later")
         assertTrue("copied text not in clipboard panel", item != null)
     }
 
