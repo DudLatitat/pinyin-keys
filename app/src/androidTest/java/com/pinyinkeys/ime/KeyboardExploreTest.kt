@@ -99,7 +99,7 @@ class KeyboardExploreTest {
         shot("candidates")
         val cand = waitFind("你好")
         assertTrue("no 你好 candidate", cand != null)
-        cand.click(); Thread.sleep(300)
+        cand!!.click(); Thread.sleep(300)
         shot("picked")
         assertEquals("你好", text())
     }
@@ -120,7 +120,7 @@ class KeyboardExploreTest {
         shot("results")
         val pizza = waitFind("🍕")
         assertTrue("no pizza emoji in search", pizza != null)
-        pizza.click(); Thread.sleep(300)
+        pizza!!.click(); Thread.sleep(300)
         assertTrue("got \"${text()}\"", text().contains("🍕"))
     }
 
@@ -141,7 +141,7 @@ class KeyboardExploreTest {
         shot("pizza")
         val e = waitFind("🍕")
         assertTrue("no 🍕 hint for pizza", e != null)
-        e.click(); Thread.sleep(400)
+        e!!.click(); Thread.sleep(400)
         shot("after_emoji")
         assertTrue("got \"${text()}\"", text().startsWith("pizza") && text().contains("🍕"))
     }
