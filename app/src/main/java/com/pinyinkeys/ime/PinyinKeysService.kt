@@ -527,7 +527,8 @@ class PinyinKeysService : InputMethodService(),
         // "word ." becomes "word. "
         val wasAutoSpaced = autoSpaced
         autoSpaced = false
-        if (wasAutoSpaced && c != null && c in ".,?!:;") {
+        // Only if that space is really still there (never delete anything else).
+        if (wasAutoSpaced && c != null && c in ".,?!:;" && ic.getTextBeforeCursor(1, 0)?.toString() == " ") {
             ic.deleteSurroundingText(1, 0)
             ic.commitText("$c ", 1)
             if (c in ".?!") sentence.clear()
@@ -611,6 +612,7 @@ class PinyinKeysService : InputMethodService(),
     }
 
     internal fun backspace() {
+        autoSpaced = false  // the space it referred to may be the one being deleted
         val p = practiceState.value
         if (mode.value == Mode.Practice && p is PracticeState.Active && !p.done) {
             // Only edits the pinyin being typed; committed characters stay put.
@@ -828,6 +830,8 @@ class PinyinKeysService : InputMethodService(),
                 dict.preferred = picks.active()
                 capCounts.clear()
                 st.capCounts.forEach { l -> l.split('\t').takeIf { it.size == 2 }?.let { capCounts[it[0]] = it[1].toIntOrNull() ?: 0 } }
+                // Drop everyday words learned by mistake before 1.11.1 ("Like").
+                capCounts.keys.removeAll { !canBeName(dict, it) }
                 dict.capWords = capCounts.filterValues { it >= CAP_AFTER }.keys
                 dict.touchBias = st.touchBias.mapNotNull { l ->
                     val p = l.split('\t')
@@ -1010,7 +1014,11 @@ class PinyinKeysService : InputMethodService(),
         }
         if (++wordsSinceSave >= 30) saveLearning()
         if (' ' in final) return
-        learnCapital(final, startOfSentence = sentence.size <= 1)
+        // Start of a sentence is judged from the text itself: the app's own Send button
+        // ends a message without the keyboard knowing, so `sentence` can't be trusted here.
+        val beforeWord = ic.getTextBeforeCursor(final.length + 4, 0)?.toString()?.dropLast(final.length)
+        val atStart = beforeWord == null || beforeWord.trimEnd().let { it.isEmpty() || it.last() in ".?!\n" }
+        learnCapital(final, startOfSentence = atStart)
         // A word you've typed a few times that isn't in the dictionary (slang, names) is
         // yours: stop "correcting" it. (3 times, so a habitual typo isn't locked in.)
         if (english?.isWord(final) == false && (nextWords?.count(final) ?: 0) >= 3) keepWord(final)
@@ -1033,6 +1041,7 @@ class PinyinKeysService : InputMethodService(),
         if (startOfSentence || word.length < 2 || !word.all { it.isLetter() || it == '\'' }) return
         val lower = word.lowercase()
         if (lower == "i" || lower.startsWith("i'")) return
+        if (!canBeName(dict, lower)) return
         val capitalised = word[0].isUpperCase() && word.drop(1) == word.drop(1).lowercase()
         if (!capitalised && word != lower) return  // ALL CAPS etc.: no signal
         val before = capCounts[lower] ?: 0
@@ -1044,6 +1053,9 @@ class PinyinKeysService : InputMethodService(),
         val lines = capCounts.map { "${it.key}\t${it.value}" }
         lifecycleScope.launch(Dispatchers.IO) { Settings(this@PinyinKeysService).capCounts = lines }
     }
+
+    /** Everyday lowercase words ("like", "take") are never learned as names. */
+    private fun canBeName(dict: EnglishDictionary, lower: String) = dict.frequency(lower) < 100
 
     /** The last finished word, if it wasn't a word and was left as typed. */
     internal var prevNonWord: String? = null
@@ -1123,6 +1135,8 @@ class PinyinKeysService : InputMethodService(),
         if (newSelStart != newSelEnd || delta < 0 || delta > 40) {
             // You moved the cursor: earlier changes can't be undone safely any more.
             undoHistory.clear()
+            // Back at the very start (e.g. the app emptied the box after Send): a new message.
+            if (newSelStart == 0 && newSelEnd == 0) { sentence.clear(); prevNonWord = null }
             glided = null
             if (composing.value.isEmpty()) {
                 currentWord = ""

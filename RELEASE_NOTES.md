@@ -3,6 +3,14 @@ A personal Android keyboard that shows Chinese and pinyin for the English you ty
 **Install:** download `pinyin-keys-<version>.apk` below, open it on the phone, then turn on
 Pinyin Keys in the system keyboard settings. Add your Claude API key in the Pinyin Keys app.
 
+## New in 1.11.1
+- Fixed: typing a comma (or . ? !) after deleting a space no longer removes the last letter
+  of the word.
+- Fixed: everyday words like "Like" or "Take" were sometimes learned as names and then
+  always capitalised. The first word of a message no longer counts, everyday words are
+  never learned as names, and wrongly learned ones are removed on update.
+- Next-word suggestions start fresh when the app empties the message box after Send.
+
 ## New in 1.11.0
 - Fixed: the Paste button now comes back after you copy something or take a screenshot
   and the keyboard closes and reopens (switching apps); it's offered until you paste or
