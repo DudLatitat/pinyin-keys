@@ -14,7 +14,13 @@ class TestFieldActivity : Activity() {
         super.onCreate(savedInstanceState)
         field = EditText(this).apply {
             // Plain text without automatic capitals, so typed words come out as typed.
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            // Tests can ask for another kind of field with the "type" extra.
+            inputType = when (intent.getStringExtra("type")) {
+                "caps" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                "number" -> InputType.TYPE_CLASS_NUMBER
+                "password" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            }
             contentDescription = "test field"
         }
         setContentView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(field) })
