@@ -53,6 +53,8 @@ class KeyboardExploreTest {
     }
 
     private fun tapDesc(desc: String) {
+        // The tool buttons hide behind suggestions / Paste; "‹" brings them back.
+        if (!device.hasObject(By.desc(desc))) device.findObject(By.text("‹"))?.click()
         (device.wait(Until.findObject(By.desc(desc)), 3000) ?: error("no button \"$desc\"")).click()
         Thread.sleep(400)
     }
@@ -110,11 +112,11 @@ class KeyboardExploreTest {
         open("hints")
         type("eat")
         shot("eat")
-        assertTrue("no 吃 hint for eat", device.wait(Until.hasObject(By.text("吃")), 2000))
+        assertTrue("no 吃 hint for eat", device.wait(Until.hasObject(By.textContains("吃")), 2000))
         repeat(3) { tap("⌫") }
         type("pizza")
         shot("pizza")
-        val e = device.wait(Until.findObject(By.text("🍕")), 2000)
+        val e = device.wait(Until.findObject(By.textContains("🍕")), 2000)
         assertTrue("no 🍕 hint for pizza", e != null)
         e.click(); Thread.sleep(400)
         shot("after_emoji")

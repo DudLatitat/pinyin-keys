@@ -255,6 +255,8 @@ fun KeyboardUi(
     onSpaceHold: (() -> Unit)? = null,
     oneHanded: Int = 0,
     onOneHanded: (Int) -> Unit = {},
+    /** Changes for every new text box, so the keys go back to the letters there. */
+    fieldId: Int = 0,
 ) {
     // Which panel shows instead of the letter keys (emoji, clipboard, editing).
     var panelShown by remember { mutableStateOf(Panel.Keys) }
@@ -266,6 +268,8 @@ fun KeyboardUi(
 
     // 0 = letters, 1 and 2 = symbol pages.
     var page by remember { mutableStateOf(0) }
+    // A new text box always starts on the letters, with no panel open (like other keyboards).
+    LaunchedEffect(fieldId) { page = 0; panelShown = Panel.Keys; emojiQuery = null }
     val kb = THEMES[theme] ?: if (isSystemInDarkTheme()) DarkKb else LightKb
     // Card text colors follow the theme; pinyin uses the theme's accent color.
     val colors = if (kb.dark) darkColorScheme(primary = kb.accent) else lightColorScheme(primary = kb.accent)

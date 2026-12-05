@@ -94,6 +94,8 @@ class PinyinKeysService : InputMethodService(),
     // --- Undo / redo (see Undo.kt) ---
     internal val undoHistory = UndoHistory()
     internal val canUndo = mutableStateOf(false)
+    /** Counts text boxes the keyboard has opened in (resets the page/panel for each). */
+    internal val fieldId = mutableStateOf(0)
     /** A terminal app (see isTerminal): plain keyboard, but the clipboard is allowed. */
     internal val terminalField = mutableStateOf(false)
     /** No clipboard in password fields (terminals excepted). */
@@ -363,6 +365,7 @@ class PinyinKeysService : InputMethodService(),
                     onSpaceHold = ::spaceHeld,
                     oneHanded = oneHanded.value,
                     onOneHanded = ::setOneHanded,
+                    fieldId = fieldId.value,
                 )
             }
         }
@@ -377,6 +380,7 @@ class PinyinKeysService : InputMethodService(),
         enterLabel.value = info?.let { enterLabelFor(it) }
         // New text field: forget the previous translation.
         if (!restarting) {
+            fieldId.value++
             messageNewWords.clear()
             undoHistory.clear()
             glided = null
