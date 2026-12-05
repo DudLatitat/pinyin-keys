@@ -47,7 +47,7 @@ class KeyboardDeviceTest {
         Thread.sleep(4000)
     }
 
-    @After fun close() { scenario.close() }
+    @After fun close() { if (::scenario.isInitialized) scenario.close() }
 
     private fun text(): String {
         var t = ""

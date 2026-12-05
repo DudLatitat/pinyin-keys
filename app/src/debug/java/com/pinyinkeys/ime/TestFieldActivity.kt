@@ -6,7 +6,7 @@ import android.text.InputType
 import android.widget.EditText
 import android.widget.LinearLayout
 
-/** Test-only screen: one text box, focused, so the keyboard opens on it. */
+/** Debug builds only: one focused text box for the on-device tests to type into. */
 class TestFieldActivity : Activity() {
     lateinit var field: EditText
 
