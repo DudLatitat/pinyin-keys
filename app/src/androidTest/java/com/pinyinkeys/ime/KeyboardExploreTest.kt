@@ -38,7 +38,7 @@ class KeyboardExploreTest {
         val intent = Intent(inst.targetContext, TestFieldActivity::class.java)
         if (type != null) intent.putExtra("type", type)
         scenario = ActivityScenario.launch(intent)
-        assertTrue("keyboard didn't open", device.wait(Until.hasObject(By.text(if (type == "number") "0" else "⌫")), 15_000))
+        assertTrue("keyboard didn't open", waitForText(device, if (type == "number") "0" else "⌫", 15_000))
         // Chinese mode carries over between text boxes (on purpose); tests start in English.
         if (device.hasObject(By.text("拼音"))) device.findObject(By.text("En"))?.click()
         Thread.sleep(4000)

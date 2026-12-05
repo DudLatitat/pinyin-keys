@@ -24,6 +24,16 @@ import java.io.File
  * (pulled by CI and uploaded with the build). Made-up words only.
  */
 /** UiAutomator keeps a cached copy of the screen; drop it so changed keyboard bars are seen. */
+internal fun waitForText(device: UiDevice, label: String, ms: Long): Boolean {
+    val end = System.currentTimeMillis() + ms
+    while (System.currentTimeMillis() < end) {
+        freshScreen()
+        if (device.hasObject(By.text(label))) return true
+        Thread.sleep(250)
+    }
+    return false
+}
+
 internal fun freshScreen() {
     if (android.os.Build.VERSION.SDK_INT >= 34) runCatching {
         InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
@@ -53,7 +63,7 @@ class KeyboardDeviceTest {
         Settings(InstrumentationRegistry.getInstrumentation().targetContext).forgetAllLearning()
         scenario = ActivityScenario.launch(TestFieldActivity::class.java)
         // Wait for the keyboard, then for its dictionaries to load in the background.
-        assertTrue("keyboard didn't open", device.wait(Until.hasObject(By.text("⌫")), 15_000))
+        assertTrue("keyboard didn't open", waitForText(device, "⌫", 15_000))
         // Chinese mode carries over between text boxes (on purpose); these tests type English.
         if (device.hasObject(By.text("拼音"))) device.findObject(By.text("En"))?.click()
         Thread.sleep(4000)
