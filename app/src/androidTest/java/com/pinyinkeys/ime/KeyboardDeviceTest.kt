@@ -46,7 +46,9 @@ class KeyboardDeviceTest {
         Settings(InstrumentationRegistry.getInstrumentation().targetContext).forgetAllLearning()
         scenario = ActivityScenario.launch(TestFieldActivity::class.java)
         // Wait for the keyboard, then for its dictionaries to load in the background.
-        assertTrue("keyboard didn't open", device.wait(Until.hasObject(By.text("English")), 15_000))
+        assertTrue("keyboard didn't open", device.wait(Until.hasObject(By.text("⌫")), 15_000))
+        // Chinese mode carries over between text boxes (on purpose); these tests type English.
+        if (device.hasObject(By.text("拼音"))) device.findObject(By.text("En"))?.click()
         Thread.sleep(4000)
     }
 
