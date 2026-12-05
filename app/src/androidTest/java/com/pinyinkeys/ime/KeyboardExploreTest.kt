@@ -45,9 +45,11 @@ class KeyboardExploreTest {
     }
 
     /** Finds text on screen: exact, then case-insensitive, then "contains". */
-    private fun find(label: String) =
-        device.findObject(By.text(label)) ?: device.findObject(By.text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label), java.util.regex.Pattern.CASE_INSENSITIVE)))
+    private fun find(label: String): androidx.test.uiautomator.UiObject2? {
+        freshScreen()
+        return device.findObject(By.text(label)) ?: device.findObject(By.text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(label), java.util.regex.Pattern.CASE_INSENSITIVE)))
             ?: device.findObject(By.textContains(label)) ?: device.findObject(By.descContains(label))
+    }
 
     private fun waitFind(label: String, ms: Long = 3000): androidx.test.uiautomator.UiObject2? {
         val end = System.currentTimeMillis() + ms
@@ -74,7 +76,9 @@ class KeyboardExploreTest {
 
     private fun tapDesc(desc: String) {
         // The tool buttons hide behind suggestions / Paste; "‹" brings them back.
+        freshScreen()
         if (!device.hasObject(By.desc(desc))) device.findObject(By.text("‹"))?.click()
+        Thread.sleep(300); freshScreen()
         (device.wait(Until.findObject(By.desc(desc)), 3000) ?: error("no button \"$desc\"")).click()
         Thread.sleep(400)
     }

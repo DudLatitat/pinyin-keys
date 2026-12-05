@@ -23,6 +23,13 @@ import java.io.File
  * taps its keys in a plain text box and checks the text. Each test saves screenshots
  * (pulled by CI and uploaded with the build). Made-up words only.
  */
+/** UiAutomator keeps a cached copy of the screen; drop it so changed keyboard bars are seen. */
+internal fun freshScreen() {
+    if (android.os.Build.VERSION.SDK_INT >= 34) runCatching {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
+    }
+}
+
 @RunWith(AndroidJUnit4::class)
 class KeyboardDeviceTest {
     private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
@@ -61,6 +68,7 @@ class KeyboardDeviceTest {
     }
 
     private fun tapKey(label: String) {
+        freshScreen()
         val key = device.findObject(By.text(label)) ?: error("no key \"$label\" on screen")
         key.click()
         device.waitForIdle(200)
@@ -93,6 +101,7 @@ class KeyboardDeviceTest {
         screenshot("corrected")
         assertEquals("the ", text())
         // The "teh → the  tap to undo" bar.
+        freshScreen()
         val bar = device.wait(Until.findObject(By.textContains("tap to undo")), 2000)
         assertTrue("no undo bar after the correction", bar != null)
         bar.click()
@@ -107,6 +116,7 @@ class KeyboardDeviceTest {
         type("adn,")
         screenshot("corrected_comma")
         assertTrue("got \"${text()}\"", text().startsWith("and,"))
+        freshScreen()
         val bar = device.wait(Until.findObject(By.textContains("tap to undo")), 2000)
         assertTrue("no undo bar after the correction", bar != null)
         bar.click()
@@ -119,6 +129,7 @@ class KeyboardDeviceTest {
         testName = "undo_space_comma"
         type("becuase ,")
         assertTrue("got \"${text()}\"", text().startsWith("because,"))
+        freshScreen()
         val bar = device.wait(Until.findObject(By.textContains("tap to undo")), 2000)
         screenshot("before")
         if (bar != null) {
