@@ -3,6 +3,12 @@ A personal Android keyboard that shows Chinese and pinyin for the English you ty
 **Install:** download `pinyin-keys-<version>.apk` below, open it on the phone, then turn on
 Pinyin Keys in the system keyboard settings. Add your Claude API key in the Pinyin Keys app.
 
+## New in 1.11.2
+- Fixed: tapping "tap to undo" did nothing when the corrected word was followed by a comma
+  or full stop ("teh," → "the,"). It now puts back what you typed and keeps the punctuation.
+- New automatic tests on a virtual Android phone: every build types on the real keyboard
+  (typing, autocorrect + undo, commas, Paste) and saves screenshots and a screen recording.
+
 ## New in 1.11.1
 - Fixed: typing a comma (or . ? !) after deleting a space no longer removes the last letter
   of the word.

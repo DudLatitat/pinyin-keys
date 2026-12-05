@@ -707,8 +707,9 @@ class PinyinKeysService : InputMethodService(),
         fixBook.remove(original.lowercase())
         pickBook.remove(original.lowercase())
         saveFixes()
-        currentWord = original
-        updateSuggestions()
+        // After a space you're back inside the word; after punctuation it's finished.
+        currentWord = if (after == " ") original else ""
+        if (currentWord.isEmpty()) suggestions.value = emptyList() else updateSuggestions()
         return true
     }
 
