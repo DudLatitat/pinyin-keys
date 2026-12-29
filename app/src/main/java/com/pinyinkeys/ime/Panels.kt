@@ -3,9 +3,12 @@ package com.pinyinkeys.ime
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -47,6 +50,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 
 /** Which panel replaces the letter keys. */
@@ -57,11 +63,14 @@ enum class EditAction { Left, Right, Up, Down, Home, End, SelectAll, Cut, Copy, 
 
 /** Same height as the key area, so switching panels doesn't make the keyboard jump. */
 val PANEL_HEIGHT: androidx.compose.ui.unit.Dp
-    @Composable get() = LocalKeyHeights.current.let { it.number + it.key * 4 + KEY_GAP_V * 5 }
+    @Composable get() = LocalKeyHeights.current.let {
+        if (it.showNumberRow) it.number + it.key * 4 + KEY_GAP_V * 5
+        else it.key * 4 + KEY_GAP_V * 4
+    }
 
 /** A plain button used inside the panels. */
 @Composable
-private fun RowScope.PanelButton(text: String, weight: Float = 1f, onClick: () -> Unit) {
+private fun RowScope.PanelButton(text: String, description: String = text, weight: Float = 1f, onClick: () -> Unit) {
     val kb = LocalKb.current
     Box(
         Modifier
@@ -69,9 +78,10 @@ private fun RowScope.PanelButton(text: String, weight: Float = 1f, onClick: () -
             .height(44.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(kb.functionKey)
+            .semantics { contentDescription = description }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(text, fontSize = 16.sp, color = kb.label) }
+    ) { Text(text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = kb.label) }
 }
 
 /** Emoji categories with "Recent" first. */
@@ -94,7 +104,7 @@ fun EmojiHeader(selected: Int, onSelect: (Int) -> Unit, onClose: () -> Unit, onB
         Box(Modifier.padding(horizontal = 4.dp).size(width = 1.dp, height = 22.dp).background(kb.label.copy(alpha = 0.3f)))
         LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             itemsIndexed(EMOJI_TABS) { i, c ->
-                HeaderIcon(c.icon, active = i == selected) { onSelect(i) }
+                HeaderIcon(c.icon, c.name, active = i == selected) { onSelect(i) }
             }
         }
         HeaderIcon(Icons.AutoMirrored.Outlined.Backspace, "Delete", onClick = onBackspace)
@@ -148,7 +158,7 @@ fun EmojiGrid(selected: Int, recent: List<String>, onEmoji: (String) -> Unit) {
                 modifier = Modifier.align(Alignment.Center))
         }
         LazyVerticalGrid(columns = GridCells.Adaptive(44.dp), modifier = Modifier.fillMaxSize()) {
-            items(items) { e -> EmojiCell(e, onEmoji) }
+            items(items, key = { it }) { e -> EmojiCell(e, onEmoji) }
         }
     }
 }
@@ -195,13 +205,14 @@ private fun HeaderIcon(icon: ImageVector, description: String, onClick: () -> Un
 
 /** A round icon in a panel header (emoji category tabs); [active] draws a highlight behind it. */
 @Composable
-private fun HeaderIcon(icon: String, active: Boolean = false, onClick: () -> Unit) {
+private fun HeaderIcon(icon: String, description: String, active: Boolean = false, onClick: () -> Unit) {
     val kb = LocalKb.current
     Box(
         Modifier
             .size(38.dp)
             .clip(RoundedCornerShape(19.dp))
             .background(if (active) kb.key else kb.toolbar)
+            .semantics { contentDescription = description }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { Text(icon, fontSize = 20.sp, color = kb.label) }
@@ -225,21 +236,25 @@ fun ClipboardHeader(onClose: () -> Unit, onClearHistory: () -> Unit) {
 /** One clipboard item and where it came from. */
 data class ClipItem(val text: String, val pinned: Boolean, val current: Boolean)
 
-/** Small preview of a copied image, decoded at reduced size to keep it quick. */
+/** Small preview of a copied image, decoded asynchronously at reduced size off the UI thread. */
 @Composable
 private fun ClipImage(entry: String, modifier: Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val bitmap = remember(entry) {
-        Clips.imageFile(context, entry)?.takeIf { it.exists() }?.let { f ->
-            android.graphics.BitmapFactory.decodeFile(
-                f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 },
-            )?.asImageBitmap()
+    val bitmap by androidx.compose.runtime.produceState<ImageBitmap?>(null, entry) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            Clips.imageFile(context, entry)?.takeIf { it.exists() }?.let { f ->
+                android.graphics.BitmapFactory.decodeFile(
+                    f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 },
+                )?.asImageBitmap()
+            }
         }
     }
     if (bitmap != null) androidx.compose.foundation.Image(
-        bitmap, contentDescription = "Copied image", modifier = modifier,
+        bitmap!!, contentDescription = "Copied image", modifier = modifier,
         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-    ) else Text("🖼 Image", fontSize = 14.sp, color = LocalKb.current.label, modifier = modifier)
+    ) else Box(modifier, contentAlignment = Alignment.Center) {
+        Icon(Icons.Outlined.Image, contentDescription = "Image", tint = LocalKb.current.label.copy(alpha = 0.6f), modifier = Modifier.size(28.dp))
+    }
 }
 
 /**
@@ -266,7 +281,7 @@ fun ClipboardGrid(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(items) { item ->
+            items(items, key = { it.text }) { item ->
                 Column(
                     Modifier
                         .height(108.dp)
@@ -284,15 +299,28 @@ fun ClipboardGrid(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (item.current) Text("Latest", fontSize = 11.sp, color = kb.accent, modifier = Modifier.weight(1f))
                         else Box(Modifier.weight(1f))
-                        Text(
-                            "📌", fontSize = 14.sp,
-                            color = kb.label.copy(alpha = if (item.pinned) 1f else 0.35f),
-                            modifier = Modifier.clickable { onTogglePin(item) }.padding(6.dp),
-                        )
-                        if (!item.pinned && !item.current) Text(
-                            "✕", fontSize = 13.sp, color = kb.label.copy(alpha = 0.6f),
-                            modifier = Modifier.clickable { onDelete(item) }.padding(6.dp),
-                        )
+                        Box(
+                            Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable { onTogglePin(item) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (item.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                contentDescription = if (item.pinned) "Unpin" else "Pin",
+                                tint = if (item.pinned) kb.accent else kb.label.copy(alpha = 0.45f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        if (!item.pinned && !item.current) Box(
+                            Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable { onDelete(item) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "Delete clip",
+                                tint = kb.label.copy(alpha = 0.6f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -328,11 +356,11 @@ fun EditPanel(
             PanelButton("Paste") { onEdit(EditAction.Paste) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PanelButton("ABC", onClick = onClose)
-            PanelButton("↶ Undo", onClick = onUndo)
-            PanelButton("↷ Redo", onClick = onRedo)
-            PanelButton("One-handed", onClick = onOneHanded)
-            PanelButton("⌫", onClick = onBackspace)
+            PanelButton("ABC", "Back to keyboard", onClick = onClose)
+            PanelButton("↶", "Undo", onClick = onUndo)
+            PanelButton("↷", "Redo", onClick = onRedo)
+            PanelButton("⇄", "Toggle one-handed mode", onClick = onOneHanded)
+            PanelButton("⌫", "Backspace", onClick = onBackspace)
         }
     }
 }

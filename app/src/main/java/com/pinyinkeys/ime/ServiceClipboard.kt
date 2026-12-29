@@ -99,8 +99,9 @@ internal fun PinyinKeysService.isSensitiveClip(desc: android.content.ClipDescrip
     desc.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
 
 /**
- * A new copy happened: save it to the history (text, or a private copy of an image)
- * and offer it with the Paste button. Skips sensitive clips and password fields.
+ * A new copy happened: offer it briefly with the Paste chip (in memory only by default).
+ * Only persists to encrypted clipboard history when the user opted in via Settings.
+ * Skips sensitive clips, password fields, and numeric (OTP/PIN) fields.
  */
 internal fun PinyinKeysService.onClipChanged() {
     if (clipBlocked) return
@@ -112,10 +113,11 @@ internal fun PinyinKeysService.onClipChanged() {
     if (clip.itemCount == 0) return
     val item = clip.getItemAt(0)
     lifecycleScope.launch {
+        val saveHistory = withContext(Dispatchers.IO) { Settings(this@onClipChanged).saveClipboardHistory }
         val entry = withContext(Dispatchers.IO) {
             val uri = item.uri
             if (uri != null && (0 until desc.mimeTypeCount).any { desc.getMimeType(it).startsWith("image/") }) {
-                saveImage(uri)
+                if (saveHistory) saveImage(uri) else null
             } else {
                 item.coerceToText(this@onClipChanged)?.toString()
                     ?.takeIf { it.isNotBlank() && it.length <= 5000 }
@@ -123,18 +125,27 @@ internal fun PinyinKeysService.onClipChanged() {
         } ?: return@launch
         latestClip = entry
         pendingScreenshot = null
-        updateHistory(listOf(entry) + clipHistory.value)
+        if (saveHistory) updateHistory(listOf(entry) + clipHistory.value)
         showPasteChip.value = true
     }
 }
 
-/** Copies a clipboard image into private storage (the original link expires). */
+/** Copies a clipboard image into private storage, downsampled so large images don't blow up RAM. */
 internal fun PinyinKeysService.saveImage(uri: android.net.Uri): String? = runCatching {
-    val name = "clip_${System.currentTimeMillis()}.png"
+    val name = "clip_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(6)}.png"
     val out = java.io.File(Clips.dir(this), name)
-    val bitmap = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
         ?: return null
-    out.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    try {
+        out.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 90, it) }
+    } finally {
+        bitmap.recycle()
+    }
     Clips.imageEntry(name)
 }.getOrNull()
 
@@ -173,9 +184,9 @@ internal fun PinyinKeysService.pasteFromChip() {
     latestClip?.let(this::pasteEntry)
 }
 
-/** If enabled, offer a screenshot taken in the last minute (each one only once). */
+/** If enabled, offer a screenshot taken in the last two minutes (each one only once). */
 internal fun PinyinKeysService.checkRecentScreenshot() {
-    if (sensitiveField.value) return
+    if (clipBlocked) return
     lifecycleScope.launch {
         val uri = withContext(Dispatchers.IO) {
             if (!Settings(this@checkRecentScreenshot).suggestScreenshots) null
@@ -191,11 +202,13 @@ internal fun PinyinKeysService.checkRecentScreenshot() {
 
 internal fun PinyinKeysService.updateHistory(list: List<String>) {
     val updated = list.distinct().take(Clips.MAX_HISTORY)
-    // Delete image files that dropped out of the history and aren't pinned.
-    (clipHistory.value - updated.toSet() - pinnedClips.value.toSet())
-        .mapNotNull { Clips.imageFile(this, it) }.forEach { it.delete() }
+    val dropped = clipHistory.value - updated.toSet() - pinnedClips.value.toSet()
     clipHistory.value = updated
-    lifecycleScope.launch(Dispatchers.IO) { Settings(this@updateHistory).clipHistory = updated }
+    lifecycleScope.launch(Dispatchers.IO) {
+        // Delete image files that dropped out of the history and aren't pinned, off the UI thread.
+        dropped.mapNotNull { Clips.imageFile(this@updateHistory, it) }.forEach { it.delete() }
+        Settings(this@updateHistory).clipHistory = updated
+    }
 }
 
 internal fun PinyinKeysService.updatePinned(list: List<String>) {

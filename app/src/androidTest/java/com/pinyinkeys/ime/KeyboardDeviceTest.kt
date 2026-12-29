@@ -170,10 +170,12 @@ class KeyboardDeviceTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             cm.setPrimaryClip(ClipData.newPlainText("test", "see you soon"))
         }
-        val chip = device.wait(Until.findObject(By.textContains("see you soon")), 4000)
+        val found = waitForText(device, "see you soon", 4000)
+        freshScreen()
+        val chip = device.findObject(By.textContains("see you soon"))
         screenshot("paste_chip")
-        assertTrue("no Paste button after copying", chip != null)
-        chip.click()
+        assertTrue("no Paste button after copying", found && chip != null)
+        chip!!.click()
         Thread.sleep(500)
         assertEquals("see you soon", text())
     }

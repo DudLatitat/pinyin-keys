@@ -73,7 +73,20 @@ class PinyinKeysService : InputMethodService(),
     /** What the Assist panel shows. Compose redraws whenever this changes. */
     internal val assistState = mutableStateOf<AssistState>(AssistState.Idle)
     internal var translateJob: Job? = null
+    @Volatile internal var activeTranslationService: TranslationService? = null
+    internal var lastTranslateTapAt = 0L
+    internal val onDemandJobs = mutableListOf<Job>()
     internal val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    internal fun trackOnDemandJob(job: Job) {
+        onDemandJobs += job
+        job.invokeOnCompletion { mainHandler.post { onDemandJobs.remove(job) } }
+    }
+
+    internal fun cancelOnDemandJobs() {
+        onDemandJobs.toList().forEach { it.cancel() }
+        onDemandJobs.clear()
+    }
 
     internal val mode = mutableStateOf(Mode.Assist)
 
@@ -98,8 +111,12 @@ class PinyinKeysService : InputMethodService(),
     internal val fieldId = mutableStateOf(0)
     /** A terminal app (see isTerminal): plain keyboard, but the clipboard is allowed. */
     internal val terminalField = mutableStateOf(false)
-    /** No clipboard in password fields (terminals excepted). */
-    internal val clipBlocked get() = sensitiveField.value && !terminalField.value
+    /** True on numeric/phone inputs (OTPs, PINs, card numbers): hide clipboard & emoji. */
+    internal val numericField = mutableStateOf(false)
+    /** Cached autocorrect toggle so per-keystroke paths don't hit Settings on the UI thread. */
+    @Volatile internal var autocorrectOn = true
+    /** No clipboard in password fields (terminals excepted) or numeric OTP/PIN fields. */
+    internal val clipBlocked get() = (sensitiveField.value && !terminalField.value) || numericField.value
     internal var hasSelection = false
     internal var rawConnection: android.view.inputmethod.InputConnection? = null
     internal var recording: RecordingConnection? = null
@@ -120,6 +137,8 @@ class PinyinKeysService : InputMethodService(),
 
     internal fun undoRedo(redo: Boolean) {
         if (composing.value.isNotEmpty()) { setComposing(""); return }
+        // Refresh rawConnection via getCurrentInputConnection() so we never write to a stale connection.
+        getCurrentInputConnection() ?: return
         val ic = rawConnection ?: return
         markOwnEdit()
         val done = if (redo) undoHistory.redo(ic) else undoHistory.undo(ic)
@@ -248,7 +267,7 @@ class PinyinKeysService : InputMethodService(),
     internal var lastSeenClipTime = 0L
     internal val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener { onClipChanged() }
     internal val practiceState = mutableStateOf<PracticeState>(PracticeState.Idle)
-    internal var strictTones = false
+    @Volatile internal var strictTones = false
 
     /** Per-card breakdown and "Why?"; state maps so Compose redraws each card on change. */
     internal val detailsStates = mutableStateMapOf<Sentence, Load<SentenceDetails>>()
@@ -271,7 +290,9 @@ class PinyinKeysService : InputMethodService(),
         }
         // Load dictionaries and learned data now, so the first words already get suggestions.
         loadLearning()
-        lifecycleScope.launch(Dispatchers.IO) { PinyinDictionary.get(this@PinyinKeysService) }
+        lifecycleScope.launch {
+            dictionary = withContext(Dispatchers.IO) { PinyinDictionary.get(this@PinyinKeysService) }
+        }
         // Get told about each new copy (Android allows this for the keyboard in use).
         getSystemService(android.content.ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
         savedStateController.performRestore(null)
@@ -371,26 +392,35 @@ class PinyinKeysService : InputMethodService(),
         }
     }
 
+    /** Show the soft keyboard even when a hardware/Bluetooth keyboard (or emulator) is attached. */
+    override fun onEvaluateInputViewShown(): Boolean {
+        super.onEvaluateInputViewShown()
+        return true
+    }
+
     /** Called each time the keyboard appears for a (possibly new) text field. */
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         sensitiveField.value = info != null && isSensitive(info)
         terminalField.value = info != null && isTerminal(info)
+        numericField.value = info != null && isNumericField(info)
         numberPad.value = info?.let { NumberPadKind.forInputType(it.inputType) }
         enterLabel.value = info?.let { enterLabelFor(it) }
-        // New text field: forget the previous translation.
+        // New text field: forget the previous translation and cancel any in-flight card loads.
         if (!restarting) {
             fieldId.value++
             messageNewWords.clear()
             undoHistory.clear()
             glided = null
+            activeTranslationService?.cancelActive()
             translateJob?.cancel()
+            cancelOnDemandJobs()
             assistState.value = AssistState.Idle
             detailsStates.clear(); whyStates.clear(); savedStates.clear()
             practiceState.value = PracticeState.Idle
             endGuided()
         }
-        setComposing("")
+        clearComposingState()
         shift.value = Shift.Off
         updateAutoCaps()
         checkRecentCopy()
@@ -403,17 +433,17 @@ class PinyinKeysService : InputMethodService(),
             toneColors.value = s.toneColors
             glideOn.value = s.glideTyping
             oneHanded.value = s.oneHanded
+            autocorrectOn = s.autocorrect
             feedback.value = KeyFeedback(s.vibrateKeys, s.soundKeys)
+            if (!mediaObserverOn && s.suggestScreenshots && Screenshots.hasPermission(this@PinyinKeysService)) {
+                contentResolver.registerContentObserver(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mediaObserver,
+                )
+                mediaObserverOn = true
+            }
         }
-        warmUpConnection()
         resetWord()
         loadLearning()
-        if (!mediaObserverOn && Settings(this).suggestScreenshots && Screenshots.hasPermission(this)) {
-            contentResolver.registerContentObserver(
-                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, mediaObserver,
-            )
-            mediaObserverOn = true
-        }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
     }
 
@@ -424,9 +454,9 @@ class PinyinKeysService : InputMethodService(),
             contentResolver.unregisterContentObserver(mediaObserver)
             mediaObserverOn = false
         }
-        // Keyboard hidden: keep the typed letters as they are (they're already in the field).
-        currentInputConnection?.finishComposingText()
-        setComposing("")
+        // Keyboard hidden: finish active composing text without sending empty commitText.
+        if (composing.value.isNotEmpty()) currentInputConnection?.finishComposingText()
+        clearComposingState()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
     }
 
@@ -451,6 +481,13 @@ class PinyinKeysService : InputMethodService(),
     internal var wordsSinceSave = 0
 
     override fun onDestroy() {
+        activeTranslationService?.cancelActive()
+        translateJob?.cancel()
+        cancelOnDemandJobs()
+        if (mediaObserverOn) {
+            contentResolver.unregisterContentObserver(mediaObserver)
+            mediaObserverOn = false
+        }
         speech?.shutdown()
         getSystemService(android.content.ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
         super.onDestroy()
@@ -467,7 +504,9 @@ class PinyinKeysService : InputMethodService(),
     internal fun clearAssist() {
         endGuided()
         if (assistState.value == AssistState.Idle) return
+        activeTranslationService?.cancelActive()
         translateJob?.cancel()
+        cancelOnDemandJobs()
         assistState.value = AssistState.Idle
         detailsStates.clear(); whyStates.clear(); savedStates.clear()
     }
@@ -552,7 +591,7 @@ class PinyinKeysService : InputMethodService(),
             var touch: Touch? = Touch(TouchTracker.dx, TouchTracker.dy)
             var letter = c
             val dict = english
-            if (dict != null && c.isLetter() && suggestionsAllowed() && Settings(this).autocorrect) {
+            if (dict != null && c.isLetter() && suggestionsAllowed() && autocorrectOn) {
                 val r = dict.resolveTap(currentWord.lowercase(), c.lowercaseChar(), touch!!)
                 if (r != c.lowercaseChar()) {
                     letter = if (c.isUpperCase()) r.uppercaseChar() else r
@@ -719,14 +758,17 @@ class PinyinKeysService : InputMethodService(),
 
     // --- Suggestions and autocorrect (English) ---
 
-    /** No suggestions, autocorrect or learning in passwords, emails, web addresses or numbers. */
+    /** No suggestions, autocorrect or learning in passwords, emails, web addresses, filters, or no-suggestion fields. */
     internal fun suggestionsAllowed(): Boolean {
         if (sensitiveField.value || chinese.value) return false
         val type = currentInputEditorInfo?.inputType ?: return false
         if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        if (type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return false
         val v = type and InputType.TYPE_MASK_VARIATION
-        return v != InputType.TYPE_TEXT_VARIATION_URI && v != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
-            v != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+        return v != InputType.TYPE_TEXT_VARIATION_URI &&
+            v != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
+            v != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
+            v != InputType.TYPE_TEXT_VARIATION_FILTER
     }
 
     internal var suggestJob: Job? = null
@@ -743,7 +785,7 @@ class PinyinKeysService : InputMethodService(),
         // Boosts from the sentence so far and your own word habits (copied for the background thread).
         val boosts = nextWords?.boosts(sentence.toList()) ?: emptyMap()
         val touches = touchesForWord()
-        val autoOn = Settings(this).autocorrect
+        val autoOn = autocorrectOn
         val lm = contextModel()
         suggestJob = lifecycleScope.launch {
             val list = withContext(Dispatchers.Default) {
@@ -976,7 +1018,7 @@ class PinyinKeysService : InputMethodService(),
         val dict = english
         // A space typed inside a word ("th e", "beca use"): the last word wasn't a word,
         // and joined with this one it is. Put them back together.
-        if (autocorrectOnly && prev != null && dict != null && Settings(this).autocorrect) {
+        if (autocorrectOnly && prev != null && dict != null && autocorrectOn) {
             val joined = prev + word
             val expect = "$prev $word"
             if (dict.isWord(joined) && (!dict.isWord(word) || word.length <= 2) &&
@@ -995,7 +1037,7 @@ class PinyinKeysService : InputMethodService(),
                 return
             }
         }
-        if (autocorrectOnly && Settings(this).autocorrect) {
+        if (autocorrectOnly && autocorrectOn) {
             val fix = english?.autocorrect(word, touches, nextWords?.boosts(sentence.toList()) ?: emptyMap(), lm = contextModel())
             if (fix != null && fix != word) {
                 markOwnEdit()
@@ -1240,7 +1282,7 @@ class PinyinKeysService : InputMethodService(),
     /** Runs [block] off the main thread and turns the outcome (or any error) into a [Load]. */
     internal suspend fun <T> onDemand(
         fallbackError: String,
-        block: (SentenceCache, () -> TranslationService) -> T,
+        block: suspend (SentenceCache, () -> TranslationService) -> T,
     ): Load<T> = try {
         withContext(Dispatchers.IO) {
             val cache = SentenceCache(this@PinyinKeysService)

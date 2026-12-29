@@ -54,23 +54,36 @@ internal fun PinyinKeysService.enterLabelFor(info: EditorInfo): String? {
     }
 }
 
-/**
- * Terminal / SSH apps: they mark their input as "raw keys" or as a visible password
- * (to turn off autocorrect), but they aren't password fields. They still get the
- * plain keyboard, plus the clipboard (owner's decision; see CLAUDE.md).
- */
-internal fun PinyinKeysService.isTerminal(info: EditorInfo): Boolean =
-    info.inputType == InputType.TYPE_NULL || info.packageName in PinyinKeysService.TERMINAL_APPS
-
-internal fun PinyinKeysService.isSensitive(info: EditorInfo): Boolean {
+/** True when the field explicitly asks for a hidden/visible/web/numeric password. */
+internal fun PinyinKeysService.isPasswordField(info: EditorInfo): Boolean {
     val cls = info.inputType and InputType.TYPE_MASK_CLASS
     val variation = info.inputType and InputType.TYPE_MASK_VARIATION
-    val password = (cls == InputType.TYPE_CLASS_TEXT && variation in setOf(
+    return (cls == InputType.TYPE_CLASS_TEXT && variation in setOf(
         InputType.TYPE_TEXT_VARIATION_PASSWORD,
         InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
         InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
     )) || (cls == InputType.TYPE_CLASS_NUMBER &&
         variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+}
+
+/** True for numeric/phone fields (often used for OTPs, PINs, or card numbers). */
+internal fun PinyinKeysService.isNumericField(info: EditorInfo): Boolean {
+    val cls = info.inputType and InputType.TYPE_MASK_CLASS
+    return cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
+}
+
+/**
+ * Terminal / SSH apps: they mark their input as "raw keys" (TYPE_NULL) or non-password
+ * visible text to turn off autocorrect. They still get the plain keyboard plus the
+ * clipboard—EXCEPT if the terminal explicitly opens a password field.
+ */
+internal fun PinyinKeysService.isTerminal(info: EditorInfo): Boolean {
+    if (isPasswordField(info)) return false
+    return info.inputType == InputType.TYPE_NULL || info.packageName in PinyinKeysService.TERMINAL_APPS
+}
+
+internal fun PinyinKeysService.isSensitive(info: EditorInfo): Boolean {
+    val password = isPasswordField(info)
     val noLearning = (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
     // Terminals ask for raw key presses: plain keyboard, nothing learned or read.
     val raw = info.inputType == InputType.TYPE_NULL

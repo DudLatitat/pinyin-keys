@@ -20,7 +20,12 @@ import androidx.compose.ui.unit.dp
  * Which number pad a field needs. Apps say what they expect through EditorInfo.inputType:
  * TYPE_CLASS_NUMBER (amounts, PINs), TYPE_CLASS_PHONE, or TYPE_CLASS_DATETIME.
  */
-data class NumberPadKind(val decimal: Boolean, val signed: Boolean, val phone: Boolean) {
+data class NumberPadKind(
+    val decimal: Boolean,
+    val signed: Boolean,
+    val phone: Boolean,
+    val datetime: Boolean = false,
+) {
     companion object {
         fun forInputType(type: Int): NumberPadKind? = when (type and InputType.TYPE_MASK_CLASS) {
             InputType.TYPE_CLASS_NUMBER -> NumberPadKind(
@@ -29,7 +34,7 @@ data class NumberPadKind(val decimal: Boolean, val signed: Boolean, val phone: B
                 phone = false,
             )
             InputType.TYPE_CLASS_PHONE -> NumberPadKind(decimal = false, signed = false, phone = true)
-            InputType.TYPE_CLASS_DATETIME -> NumberPadKind(decimal = false, signed = false, phone = false)
+            InputType.TYPE_CLASS_DATETIME -> NumberPadKind(decimal = false, signed = false, phone = false, datetime = true)
             else -> null
         }
     }
@@ -47,9 +52,9 @@ fun NumberPad(
     val gap = 0.dp  // keys include their own gaps (see KEY_GAP_V)
     val rowHeight = PANEL_HEIGHT / 4 - KEY_GAP_V
     // Bottom-left/right slots depend on what the field accepts.
-    val bottomLeft = when { kind.phone -> "*"; kind.signed -> "-"; else -> null }
-    val bottomRight = when { kind.phone -> "#"; kind.decimal -> ","; else -> null }
-    val rightOfNine = when { kind.phone -> "+"; kind.decimal -> "."; else -> null }
+    val bottomLeft = when { kind.phone -> "*"; kind.datetime -> "/"; kind.signed -> "-"; else -> null }
+    val bottomRight = when { kind.phone -> "#"; kind.datetime -> "-"; kind.decimal -> ","; else -> null }
+    val rightOfNine = when { kind.phone -> "+"; kind.datetime -> ":"; kind.decimal -> "."; else -> null }
     val kb = LocalKb.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
         PadRow(gap) {

@@ -1,14 +1,20 @@
 package com.pinyinkeys.ime
 
 import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKeys
+import com.pinyinkeys.ime.translate.FallbackTranslationService
+import com.pinyinkeys.ime.translate.OpenAiCompatibleTranslationService
+import com.pinyinkeys.ime.translate.ProviderPreset
+import com.pinyinkeys.ime.translate.TranslationService
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
-import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKeys
-import com.pinyinkeys.ime.translate.ClaudeTranslationService
-import com.pinyinkeys.ime.translate.TranslationService
+import java.io.IOException
+import java.net.URL
+import java.security.GeneralSecurityException
 
 /**
  * App settings, stored encrypted on the phone. The encryption key lives in the
@@ -21,46 +27,127 @@ class Settings(context: Context) {
     private val prefs: SharedPreferences = shared(context)
 
     companion object {
+        private const val TAG = "Settings"
+        private const val FILE_NAME = "settings_encrypted"
         @Volatile private var cached: SharedPreferences? = null
+
+        /**
+         * Opens an EncryptedSharedPreferences file with corruption recovery: if an Android
+         * Keystore entry becomes unreadable after an OS upgrade or restore, deletes the
+         * corrupted file and recreates it instead of crash-looping the keyboard.
+         */
+        internal fun openEncrypted(context: Context, name: String): SharedPreferences {
+            val appCtx = context.applicationContext
+            fun create(): SharedPreferences = EncryptedSharedPreferences.create(
+                name,
+                MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC),
+                appCtx,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+            return try {
+                create()
+            } catch (e: GeneralSecurityException) {
+                Log.w(TAG, "Encrypted prefs unreadable ($name: ${e.javaClass.simpleName}); resetting")
+                appCtx.deleteSharedPreferences(name)
+                create()
+            } catch (e: IOException) {
+                Log.w(TAG, "Encrypted prefs I/O failure ($name: ${e.javaClass.simpleName}); resetting")
+                appCtx.deleteSharedPreferences(name)
+                create()
+            }
+        }
+
         private fun shared(context: Context): SharedPreferences =
             cached ?: synchronized(this) {
-                cached ?: EncryptedSharedPreferences.create(
-                    "settings_encrypted",
-                    MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC),
-                    context.applicationContext,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-                ).also { cached = it }
+                cached ?: openEncrypted(context, FILE_NAME).also { cached = it }
             }
+
+        fun isValidHttpsUrl(url: String): Boolean = runCatching {
+            val u = URL(url.trim())
+            u.protocol == "https" && u.host.isNotBlank()
+        }.getOrDefault(false)
     }
+
+    /** Active provider preset (DeepSeek-Flash US default, OpenAI, Gemini, Qwen, DeepSeek Direct, Custom). */
+    var provider: ProviderPreset
+        get() = ProviderPreset.byId(prefs.getString("provider_id", null))
+        set(v) {
+            prefs.edit()
+                .putString("provider_id", v.id)
+                .putString("base_url", v.defaultBaseUrl)
+                .putString("model", v.defaultModel)
+                .apply()
+        }
 
     /**
      * Pasted keys sometimes carry invisible characters (line breaks, non-breaking or
      * zero-width spaces). Those aren't allowed in an HTTP header, so keep only the
-     * visible ASCII characters an API key can contain. Applied on save and on read,
-     * which also repairs a key saved before this fix.
+     * visible ASCII characters an API key can contain. Applied on save and on read.
      */
     var apiKey: String
         get() = clean(prefs.getString("api_key", "") ?: "")
         set(v) = prefs.edit().putString("api_key", clean(v)).apply()
 
+    fun clearApiKey() {
+        prefs.edit().remove("api_key").apply()
+    }
+
     var baseUrl: String
-        get() = clean(prefs.getString("base_url", null) ?: "").ifEmpty { ClaudeTranslationService.DEFAULT_BASE_URL }
-        set(v) = prefs.edit().putString("base_url", clean(v).ifEmpty { ClaudeTranslationService.DEFAULT_BASE_URL }).apply()
+        get() {
+            val saved = clean(prefs.getString("base_url", null) ?: "")
+            // Automatically migrate away from legacy Anthropic defaults on upgrade.
+            if (saved.isEmpty() || saved.contains("api.anthropic.com", ignoreCase = true)) {
+                return provider.defaultBaseUrl
+            }
+            return saved
+        }
+        set(v) = prefs.edit().putString("base_url", clean(v).ifEmpty { provider.defaultBaseUrl }).apply()
 
     var model: String
-        get() = clean(prefs.getString("model", null) ?: "").ifEmpty { ClaudeTranslationService.DEFAULT_MODEL }
-        set(v) = prefs.edit().putString("model", clean(v).ifEmpty { ClaudeTranslationService.DEFAULT_MODEL }).apply()
+        get() {
+            val saved = clean(prefs.getString("model", null) ?: "")
+            // Automatically migrate away from legacy Claude defaults on upgrade.
+            if (saved.isEmpty() || saved.startsWith("claude-", ignoreCase = true)) {
+                return provider.defaultModel
+            }
+            return saved
+        }
+        set(v) = prefs.edit().putString("model", clean(v).ifEmpty { provider.defaultModel }).apply()
 
-    /** True if the saved key has the usual Claude API key shape (shown on the settings screen). */
-    val apiKeyLooksValid: Boolean get() = apiKey.startsWith("sk-ant-")
+    /** True if the saved key matches the active provider's expected prefix (when known). */
+    val apiKeyLooksValid: Boolean
+        get() {
+            val k = apiKey
+            if (k.isEmpty()) return false
+            val hint = provider.keyPrefixHint ?: return k.length >= 8
+            return k.startsWith(hint)
+        }
+
+    /** Optional secondary fallback provider (e.g. OpenAI GPT-4.1 Nano) used on 429/5xx/network failure. */
+    var fallbackProvider: ProviderPreset
+        get() = ProviderPreset.byId(prefs.getString("fallback_provider_id", ProviderPreset.OPENAI.id))
+        set(v) = prefs.edit().putString("fallback_provider_id", v.id).apply()
+
+    var fallbackApiKey: String
+        get() = clean(prefs.getString("fallback_api_key", "") ?: "")
+        set(v) = prefs.edit().putString("fallback_api_key", clean(v)).apply()
+
+    fun clearFallbackApiKey() {
+        prefs.edit().remove("fallback_api_key").apply()
+    }
 
     /** Practice mode: require the tone number (e.g. "ni3"). Off by default. */
     var strictTones: Boolean
         get() = prefs.getBoolean("strict_tones", false)
         set(v) = prefs.edit().putBoolean("strict_tones", v).apply()
 
-    /** Offer to paste a screenshot taken in the last minute (needs photo permission). */
+    /** Persist copied items into encrypted clipboard history. Off by default for privacy. */
+    var saveClipboardHistory: Boolean
+        get() = prefs.getBoolean("save_clipboard_history", false)
+        set(v) = prefs.edit().putBoolean("save_clipboard_history", v).apply()
+
+    /** Offer to paste a screenshot taken in the last two minutes (needs photo permission). */
     var suggestScreenshots: Boolean
         get() = prefs.getBoolean("suggest_screenshots", false)
         set(v) = prefs.edit().putBoolean("suggest_screenshots", v).apply()
@@ -81,12 +168,15 @@ class Settings(context: Context) {
             ?: if (prefs.getBoolean("polite", false)) com.pinyinkeys.ime.translate.Tone.Polite else com.pinyinkeys.ime.translate.Tone.Casual
         set(v) = prefs.edit().putString("tone", v.name).apply()
 
-        /** Keyboard theme name (see THEMES), or "System" to follow the phone's dark mode. */
+    /** Keyboard theme name (see THEMES), or "System" to follow the phone's dark mode. */
     var theme: String
-        get() = prefs.getString("theme", "System") ?: "System"
+        get() = when (val saved = prefs.getString("theme", "System") ?: "System") {
+            "Jade" -> "Green Shadow"
+            else -> saved
+        }
         set(v) = prefs.edit().putString("theme", v).apply()
 
-        /** Key height: 1.0 normal, 1.12 tall, 1.25 extra tall. */
+    /** Key height: 1.0 normal, 1.12 tall, 1.25 extra tall. */
     var keyScale: Float
         get() = prefs.getFloat("key_scale", 1f)
         set(v) = prefs.edit().putFloat("key_scale", v).apply()
@@ -152,6 +242,12 @@ class Settings(context: Context) {
             .putInt("learn_version", learnVersion + 1).apply()
     }
 
+    /** Clears saved clipboard history and pinned items. */
+    fun clearClipboardData(context: Context) {
+        prefs.edit().remove("clip_history").remove("pinned_clips").apply()
+        runCatching { Clips.dir(context).listFiles()?.forEach { it.delete() } }
+    }
+
     /** Words you write with a capital mid-sentence ("word<TAB>count"; + = capitalised). */
     var capCounts: List<String>
         get() = readList("cap_counts")
@@ -167,7 +263,7 @@ class Settings(context: Context) {
         get() = readList("learned_fixes")
         set(v) = writeList("learned_fixes", v)
 
-    /** Text the user pasted with this keyboard (newest first). Encrypted, on the phone only. */
+    /** Text saved to clipboard history (newest first). Encrypted, on the phone only. */
     var clipHistory: List<String>
         get() = readList("clip_history")
         set(v) = writeList("clip_history", v)
@@ -186,9 +282,30 @@ class Settings(context: Context) {
         ),
     ).apply()
 
-    /** Null when no API key is set yet. */
-    fun translationService(): TranslationService? =
-        apiKey.takeIf { it.isNotEmpty() }?.let { ClaudeTranslationService(it, baseUrl, model) }
+    /** Null when no API key is set yet. Wraps with fallback provider if configured. */
+    fun translationService(): TranslationService? {
+        val primaryKey = apiKey
+        if (primaryKey.isEmpty()) return null
+        val p = provider
+        val primary = OpenAiCompatibleTranslationService(
+            apiKey = primaryKey,
+            baseUrl = baseUrl,
+            model = model,
+            supportsStrictJsonSchema = p.supportsStrictJsonSchema,
+            sendReasoningEffortNone = p.sendReasoningEffortNone,
+        )
+        val fbKey = fallbackApiKey
+        if (fbKey.isEmpty()) return primary
+        val fb = fallbackProvider
+        val secondary = OpenAiCompatibleTranslationService(
+            apiKey = fbKey,
+            baseUrl = fb.defaultBaseUrl,
+            model = fb.defaultModel,
+            supportsStrictJsonSchema = fb.supportsStrictJsonSchema,
+            sendReasoningEffortNone = fb.sendReasoningEffortNone,
+        )
+        return FallbackTranslationService(primary, secondary)
+    }
 
     private fun clean(v: String) = v.filter { it in '!'..'~' }
 }

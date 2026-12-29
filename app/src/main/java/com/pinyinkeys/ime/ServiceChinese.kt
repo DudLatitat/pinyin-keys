@@ -67,7 +67,7 @@ internal fun PinyinKeysService.toggleChinese() {
     if (composing.value.isNotEmpty()) {
         // Keep what was typed as plain letters.
         currentInputConnection?.finishComposingText()
-        setComposing("")
+        clearComposingState()
     }
     chinese.value = !chinese.value
     shift.value = Shift.Off
@@ -92,20 +92,32 @@ internal fun PinyinKeysService.toggleChinese() {
     }
 }
 
+/** Clears local composing state without sending an empty commitText to the app. */
+internal fun PinyinKeysService.clearComposingState() {
+    composing.value = ""
+    candidates.value = emptyList()
+}
+
 /**
  * Shows the typed pinyin underlined in the app's text field ("composing text",
  * the standard way keyboards show unfinished input) and updates suggestions.
  */
 internal fun PinyinKeysService.setComposing(letters: String) {
+    val wasComposing = composing.value.isNotEmpty()
     composing.value = letters
-    val found = dictionary?.candidates(letters) ?: emptyList()
+    val found = if (letters.isEmpty()) emptyList() else (dictionary?.candidates(letters) ?: emptyList())
     // Guided: put suggestions that continue the translation first (longest first).
     candidates.value = if (guidedTarget != null && guidedRemaining.isNotEmpty()) {
         val (match, rest) = found.partition { guidedRemaining.startsWith(onlyHan(it.word)) && onlyHan(it.word).isNotEmpty() }
         match.sortedByDescending { it.word.length } + rest
     } else found
     val ic = currentInputConnection ?: return
-    if (letters.isEmpty()) ic.commitText("", 1) else ic.setComposingText(letters, 1)
+    if (letters.isEmpty()) {
+        // Only clear active composing text; never emit an empty commitText on idle/inactive fields.
+        if (wasComposing) ic.commitText("", 1)
+    } else {
+        ic.setComposingText(letters, 1)
+    }
 }
 
 /** Suggestion tapped: put it in, and keep any letters it didn't use for the next pick. */

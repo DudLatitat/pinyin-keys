@@ -11,6 +11,8 @@ import android.content.Context
  * in the app's encrypted settings, and never in password/email/web-address fields.
  */
 class NextWords(private val context: Context) {
+    // Guards all reads and writes to learned, wordCounts and dirty across Main and IO threads.
+    private val lock = Any()
     // context ("w1" or "w1 w2", lowercase) -> (next word -> count), learned from you
     private val learned = HashMap<String, HashMap<String, Int>>()
     // context -> up to 6 common next words with how often each followed it (phrase table)
@@ -27,14 +29,22 @@ class NextWords(private val context: Context) {
 
     /** Re-reads only what was learned from you (after the app's "learned" screen changed it). */
     fun loadLearned() {
-        learned.clear()
-        Settings(context).nextWordData.split('\n').forEach { line ->
+        val raw = Settings(context).nextWordData
+        val nextLearned = HashMap<String, HashMap<String, Int>>()
+        val nextCounts = HashMap<String, Int>()
+        raw.split('\n').forEach { line ->
             val parts = line.split('\t')
-            if (parts.size == 3) learned.getOrPut(parts[0]) { HashMap() }[parts[1]] = parts[2].toIntOrNull() ?: 1
+            if (parts.size == 3) nextLearned.getOrPut(parts[0]) { HashMap() }[parts[1]] = parts[2].toIntOrNull() ?: 1
         }
-        wordCounts.clear()
-        for ((ctx, m) in learned) if (' ' !in ctx) for ((w, c) in m) {
-            wordCounts[w.lowercase()] = (wordCounts[w.lowercase()] ?: 0) + c
+        for ((ctx, m) in nextLearned) if (' ' !in ctx) for ((w, c) in m) {
+            nextCounts[w.lowercase()] = (nextCounts[w.lowercase()] ?: 0) + c
+        }
+        synchronized(lock) {
+            learned.clear()
+            learned.putAll(nextLearned)
+            wordCounts.clear()
+            wordCounts.putAll(nextCounts)
+            dirty = false
         }
     }
 
@@ -56,12 +66,14 @@ class NextWords(private val context: Context) {
     /** [before] = the words before [next] in this sentence (empty at the start). */
     fun learn(before: List<String>, next: String) {
         if (next.isEmpty()) return
-        for (ctx in contexts(before)) {
-            val m = learned.getOrPut(ctx) { HashMap() }
-            m[next] = (m[next] ?: 0) + 1
+        synchronized(lock) {
+            for (ctx in contexts(before)) {
+                val m = learned.getOrPut(ctx) { HashMap() }
+                m[next] = (m[next] ?: 0) + 1
+            }
+            wordCounts[next.lowercase()] = (wordCounts[next.lowercase()] ?: 0) + 1
+            dirty = true
         }
-        wordCounts[next.lowercase()] = (wordCounts[next.lowercase()] ?: 0) + 1
-        dirty = true
     }
 
     /**
@@ -70,7 +82,7 @@ class NextWords(private val context: Context) {
      * share of times it followed). Two-word contexts count more than one-word ones, so a
      * pair you typed once doesn't beat a strong common phrase.
      */
-    private fun scores(before: List<String>): Map<String, Double> {
+    private fun scoresLocked(before: List<String>): Map<String, Double> {
         val out = HashMap<String, Double>()
         fun add(w: String, v: Double) { out[w] = (out[w] ?: 0.0) + v }
         contexts(before).forEachIndexed { i, c ->
@@ -86,8 +98,9 @@ class NextWords(private val context: Context) {
 
     /** Most likely next words after [before] (the sentence so far), best first. */
     fun predict(before: List<String>, n: Int = 3): List<String> {
+        val scored = synchronized(lock) { scoresLocked(before) }
         val out = LinkedHashSet<String>()
-        scores(before).entries.sortedByDescending { it.value }.forEach { out += it.key }
+        scored.entries.sortedByDescending { it.value }.forEach { out += it.key }
         out += DEFAULTS
         return out.take(n)
     }
@@ -96,42 +109,44 @@ class NextWords(private val context: Context) {
      * Context for the word being typed (in nats, added to its score): how well it fits
      * after [before], plus a little for words you type often.
      */
-    fun boosts(before: List<String>): Map<String, Double> {
+    fun boosts(before: List<String>): Map<String, Double> = synchronized(lock) {
         val out = HashMap<String, Double>()
-        for ((w, v) in scores(before)) out[w.lowercase()] = (out[w.lowercase()] ?: 0.0) + v * 0.6
+        for ((w, v) in scoresLocked(before)) out[w.lowercase()] = (out[w.lowercase()] ?: 0.0) + v * 0.6
         for ((w, c) in wordCounts) if (c >= 2) {
             out[w] = (out[w] ?: 0.0) + minOf(1.5, 0.5 * kotlin.math.ln(1.0 + c))
         }
-        return out
+        out
     }
 
     /**
      * A two-word phrase you often type next ("my way" after "on"), or null. Needs each
      * step to have been typed at least 3 times.
      */
-    fun phrase(before: List<String>): String? {
+    fun phrase(before: List<String>): String? = synchronized(lock) {
         val ctx = contexts(before)
         val w1 = ctx.firstNotNullOfOrNull { c -> learned[c]?.maxByOrNull { it.value }?.takeIf { it.value >= 3 }?.key }
             ?: return null
         val after = contexts(before + w1)
         val w2 = after.firstNotNullOfOrNull { c -> learned[c]?.maxByOrNull { it.value }?.takeIf { it.value >= 3 }?.key }
             ?: return null
-        return "$w1 $w2"
+        "$w1 $w2"
     }
 
     /** Forget everything learned about [word]. */
     fun forget(word: String) {
         val w = word.lowercase()
-        wordCounts.remove(w)
-        learned.values.forEach { m -> m.keys.filter { it.lowercase() == w }.forEach { m.remove(it) } }
-        learned.keys.filter { k -> k.split(' ').any { it == w } }.forEach { learned.remove(it) }
-        dirty = true
+        synchronized(lock) {
+            wordCounts.remove(w)
+            learned.values.forEach { m -> m.keys.filter { it.lowercase() == w }.forEach { m.remove(it) } }
+            learned.keys.filter { k -> k.split(' ').any { it == w } }.forEach { learned.remove(it) }
+            dirty = true
+        }
     }
 
     /** How many times you've typed [word]. */
-    fun count(word: String): Int = wordCounts[word.lowercase()] ?: 0
+    fun count(word: String): Int = synchronized(lock) { wordCounts[word.lowercase()] ?: 0 }
 
-        /** "w1 w2" and "w2" for the last two words ("^" = start of sentence). */
+    /** "w1 w2" and "w2" for the last two words ("^" = start of sentence). */
     private fun contexts(before: List<String>): List<String> {
         val words = listOf("^") + before.map { it.lowercase() }
         val last = words.last()
@@ -140,9 +155,12 @@ class NextWords(private val context: Context) {
 
     /** Saves the most-used learned pairs (a few thousand at most). */
     fun save() {
-        if (!dirty) return
-        dirty = false
-        val lines = learned.flatMap { (p, m) -> m.map { (n, c) -> Triple(p, n, c) } }
+        val snapshot = synchronized(lock) {
+            if (!dirty) return
+            dirty = false
+            learned.flatMap { (p, m) -> m.map { (n, c) -> Triple(p, n, c) } }
+        }
+        val lines = snapshot
             .sortedByDescending { it.third }.take(15000)
             .joinToString("\n") { "${it.first}\t${it.second}\t${it.third}" }
         Settings(context).nextWordData = lines

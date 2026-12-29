@@ -1,11 +1,13 @@
 package com.pinyinkeys.ime.translate
 
 /**
- * Anything that can turn English into [TranslationResult].
- * [ClaudeTranslationService] is the only implementation for now; a second provider
- * would be another class implementing this, plus a picker in settings.
+ * Provider-agnostic interface for turning English into [TranslationResult] and explaining
+ * Chinese sentences. [OpenAiCompatibleTranslationService] (optionally wrapped in
+ * [FallbackTranslationService]) handles DeepSeek, OpenAI, Gemini, Qwen, or custom relays.
  */
 interface TranslationService {
+    /** Aborts any in-flight network socket immediately when a request is cancelled. */
+    fun cancelActive() {}
     /**
      * Translates each of [lines] (one English sentence each). Blocking network call: run
      * it off the main thread. Throws [TranslationException]. [onLine] is called (on the

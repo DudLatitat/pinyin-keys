@@ -14,6 +14,11 @@ object Clips {
     fun imageEntry(fileName: String) = IMAGE_PREFIX + fileName
     fun isImage(entry: String) = entry.startsWith(IMAGE_PREFIX)
     fun dir(context: Context) = File(context.filesDir, "clips").apply { mkdirs() }
-    fun imageFile(context: Context, entry: String): File? =
-        if (isImage(entry)) File(dir(context), entry.removePrefix(IMAGE_PREFIX)) else null
+    fun imageFile(context: Context, entry: String): File? {
+        if (!isImage(entry)) return null
+        val root = dir(context).canonicalFile
+        val candidate = File(root, entry.removePrefix(IMAGE_PREFIX)).canonicalFile
+        // Defense-in-depth: never resolve paths outside the private clips directory.
+        return candidate.takeIf { it.parentFile == root }
+    }
 }

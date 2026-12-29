@@ -5,30 +5,30 @@ import android.provider.Settings as SystemSettings
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import com.pinyinkeys.ime.settings.SettingsApp
+import com.pinyinkeys.ime.ui.LocalAppTokens
+import com.pinyinkeys.ime.ui.PinyinKeysTheme
 
 /** The app icon opens this: keyboard setup steps plus all settings (see settings/ for pages). */
 class SetupActivity : ComponentActivity() {
-    // Compose "state": when these change, the screen redraws. Re-checked in onResume,
-    // because the user leaves to Android's settings to enable the keyboard and comes back.
     private val keyboardEnabled = mutableStateOf(false)
     private val keyboardSelected = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val settings = Settings(this)
         setContent {
-            val colors = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-            MaterialTheme(colorScheme = colors) {
-                Surface(Modifier.fillMaxSize()) {
+            PinyinKeysTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = LocalAppTokens.current.canvas,
+                ) {
                     SettingsApp(
                         activity = this,
                         settings = settings,

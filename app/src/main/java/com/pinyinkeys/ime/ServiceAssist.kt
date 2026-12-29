@@ -56,31 +56,42 @@ internal fun PinyinKeysService.readFieldText(): String {
 
 internal fun PinyinKeysService.translateField() {
     if (sensitiveField.value) return
+    // Debounce rapid double-taps so tapping 译 repeatedly doesn't fire duplicate network calls.
+    val now = android.os.SystemClock.uptimeMillis()
+    if (assistState.value is AssistState.Loading && now - lastTranslateTapAt < 600) return
+    lastTranslateTapAt = now
     val text = readFieldText().trim()
     if (text.isEmpty()) {
         assistState.value = AssistState.Error("Type something first.")
         return
     }
-    val service = Settings(this).translationService()
-    if (service == null) {
-        assistState.value = AssistState.Error("Add your API key in the Pinyin Keys app.")
-        return
-    }
+    activeTranslationService?.cancelActive()
     translateJob?.cancel()
     detailsStates.clear(); whyStates.clear(); savedStates.clear()
     assistState.value = AssistState.Loading
+    val myFieldId = fieldId.value
     // lifecycleScope is cancelled automatically when the keyboard service is destroyed.
     translateJob = lifecycleScope.launch {
         val job = coroutineContext[Job]
-        // Cards by sentence position; cached ones fill in instantly, the rest as they arrive.
+        // Cards by sentence position; cached/phrasebook ones fill in instantly, the rest as they arrive.
         val partial = sortedMapOf<Int, com.pinyinkeys.ime.translate.Sentence>()
         assistState.value = try {
-            // Dispatchers.IO: network must not run on the main (UI) thread.
+            // Dispatchers.IO: network & encrypted prefs must not run on the main (UI) thread.
             val result = withContext(Dispatchers.IO) {
-                Translator(this@translateField, service, tone.value).translate(text) { i, sentence ->
+                val serviceProvider = {
+                    Settings(this@translateField).translationService()
+                        ?: throw TranslationException("Add your API key in the Pinyin Keys app.")
+                }
+                Translator(this@translateField, serviceProvider, tone.value).translate(
+                    text,
+                    onServiceAcquired = { svc ->
+                        activeTranslationService = svc
+                        job?.invokeOnCompletion { if (it != null) svc.cancelActive() }
+                    },
+                ) { i, sentence ->
                     // Called on a background thread as each sentence is ready: show it right away.
                     mainHandler.post {
-                        if (translateJob != job || job?.isActive != true) return@post
+                        if (translateJob != job || job?.isActive != true || fieldId.value != myFieldId) return@post
                         partial[i] = sentence
                         assistState.value = AssistState.Result(
                             com.pinyinkeys.ime.translate.TranslationResult(partial.values.toList()), complete = false,
@@ -88,7 +99,8 @@ internal fun PinyinKeysService.translateField() {
                     }
                 }
             }
-            AssistState.Result(com.pinyinkeys.ime.translate.TranslationResult(result))
+            if (fieldId.value != myFieldId) AssistState.Idle
+            else AssistState.Result(com.pinyinkeys.ime.translate.TranslationResult(result))
         } catch (e: TranslationException) {
             AssistState.Error(e.userMessage)
         } catch (e: Exception) {
@@ -96,6 +108,8 @@ internal fun PinyinKeysService.translateField() {
             Log.w(PinyinKeysService.TAG, "Translate failed: ${e.javaClass.simpleName}")
             // Release builds rename classes, so also note what kind of error it was.
             AssistState.Error("Couldn't translate (E4: ${errorKind(e)}). Try again.")
+        } finally {
+            activeTranslationService = null
         }
     }
 }
@@ -106,13 +120,15 @@ internal fun PinyinKeysService.loadDetails(sentence: Sentence) {
     val current = detailsStates[sentence]
     if (current is Load.Loading || current is Load.Loaded) return
     detailsStates[sentence] = Load.Loading
-    lifecycleScope.launch {
-        detailsStates[sentence] = onDemand("Couldn't load breakdown. Try again.") { cache, service ->
+    val myFieldId = fieldId.value
+    trackOnDemandJob(lifecycleScope.launch {
+        val loaded = onDemand("Couldn't load breakdown. Try again.") { cache, service ->
             // Breakdowns saved before word meanings existed are fetched again once.
             cache.getDetails(sentence)?.takeIf { d -> d.chunks.all { it.meaning.isNotEmpty() } }
                 ?: service().details(sentence).also { cache.putDetails(sentence, it) }
         }
-    }
+        if (fieldId.value == myFieldId) detailsStates[sentence] = loaded
+    })
 }
 
 /** "Why?" tapped: saved answer if there is one, otherwise ask the API once. */
@@ -122,11 +138,13 @@ internal fun PinyinKeysService.explain(sentence: Sentence) {
     val current = whyStates[sentence]
     if (current is Load.Loading || current is Load.Loaded) return
     whyStates[sentence] = Load.Loading
-    lifecycleScope.launch {
-        whyStates[sentence] = onDemand("Couldn't load explanation. Try again.") { cache, service ->
+    val myFieldId = fieldId.value
+    trackOnDemandJob(lifecycleScope.launch {
+        val loaded = onDemand("Couldn't load explanation. Try again.") { cache, service ->
             cache.getWhy(sentence) ?: service().explain(sentence, details).also { cache.putWhy(sentence, it) }
         }
-    }
+        if (fieldId.value == myFieldId) whyStates[sentence] = loaded
+    })
 }
 
 /** Star tapped: save the sentence (with its breakdown) to the on-phone database. */
@@ -135,26 +153,26 @@ internal fun PinyinKeysService.saveSentence(sentence: Sentence) {
     val current = savedStates[sentence]
     if (current is Load.Loading || current is Load.Loaded) return
     savedStates[sentence] = Load.Loading
-    lifecycleScope.launch {
-        savedStates[sentence] = onDemand("Couldn't save. Try again.") { cache, service ->
+    val myFieldId = fieldId.value
+    trackOnDemandJob(lifecycleScope.launch {
+        val loaded = onDemand("Couldn't save. Try again.") { cache, service ->
             val details = cache.getDetails(sentence)
                 ?: service().details(sentence).also { cache.putDetails(sentence, it) }
-            kotlinx.coroutines.runBlocking {
-                val dao = AppDatabase.get(this@saveSentence).saved()
-                if (!dao.exists(sentence.en, sentence.hanzi)) {
-                    dao.insert(
-                        SavedSentence(
-                            en = sentence.en, hanzi = sentence.hanzi, pinyin = sentence.pinyin,
-                            chunksJson = kotlinx.serialization.json.Json.encodeToString(
-                                kotlinx.serialization.builtins.ListSerializer(Chunk.serializer()), details.chunks,
-                            ),
-                            savedAt = System.currentTimeMillis(),
-                        )
+            val dao = AppDatabase.get(this@saveSentence).saved()
+            if (!dao.exists(sentence.en, sentence.hanzi)) {
+                dao.insert(
+                    SavedSentence(
+                        en = sentence.en, hanzi = sentence.hanzi, pinyin = sentence.pinyin,
+                        chunksJson = kotlinx.serialization.json.Json.encodeToString(
+                            kotlinx.serialization.builtins.ListSerializer(Chunk.serializer()), details.chunks,
+                        ),
+                        savedAt = System.currentTimeMillis(),
                     )
-                }
+                )
             }
         }
-    }
+        if (fieldId.value == myFieldId) savedStates[sentence] = loaded
+    })
 }
 
 /** A short, content-free description of an unexpected error, for the on-screen message. */
@@ -196,20 +214,32 @@ internal fun PinyinKeysService.togglePolite() {
  */
 internal fun PinyinKeysService.explainCopied() {
     if (sensitiveField.value) return
-    val text = latestClip?.takeIf { !Clips.isImage(it) } ?: readClipboard()
+    val now = android.os.SystemClock.uptimeMillis()
+    if (assistState.value is AssistState.Loading && now - lastTranslateTapAt < 600) return
+    lastTranslateTapAt = now
+    // Always prefer the live system clipboard when user explicitly taps 解.
+    val text = readClipboard() ?: latestClip?.takeIf { !Clips.isImage(it) }
     if (text.isNullOrBlank() || onlyHan(text).isEmpty()) {
         assistState.value = AssistState.Error("Copy a Chinese message first, then tap 解.")
         return
     }
-    val service = Settings(this).translationService()
-        ?: run { assistState.value = AssistState.Error("Add your API key in the Pinyin Keys app."); return }
+    activeTranslationService?.cancelActive()
     translateJob?.cancel()
     detailsStates.clear(); whyStates.clear(); savedStates.clear()
     assistState.value = AssistState.Loading
+    val myFieldId = fieldId.value
     translateJob = lifecycleScope.launch {
+        val job = coroutineContext[Job]
         assistState.value = try {
-            val ex = withContext(Dispatchers.IO) { service.explainChinese(text.take(2000)) }
-            AssistState.Result(
+            val ex = withContext(Dispatchers.IO) {
+                val service = Settings(this@explainCopied).translationService()
+                    ?: throw TranslationException("Add your API key in the Pinyin Keys app.")
+                activeTranslationService = service
+                job?.invokeOnCompletion { if (it != null) service.cancelActive() }
+                service.explainChinese(text.take(2000))
+            }
+            if (fieldId.value != myFieldId) AssistState.Idle
+            else AssistState.Result(
                 com.pinyinkeys.ime.translate.TranslationResult(ex.sentences), complete = true, reply = ex.reply,
             )
         } catch (e: TranslationException) {
@@ -217,6 +247,8 @@ internal fun PinyinKeysService.explainCopied() {
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             AssistState.Error("Couldn't explain (E4: ${errorKind(e)}). Try again.")
+        } finally {
+            activeTranslationService = null
         }
     }
 }

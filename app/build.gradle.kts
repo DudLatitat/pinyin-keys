@@ -90,3 +90,20 @@ dependencies {
     androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }
+
+// Optional local APK export: when APK_OUTPUT_DIR is set (via environment variable, never
+// hardcoded in this public repo) and the target folder is reachable, copy built APKs there.
+val apkOutDir = System.getenv("APK_OUTPUT_DIR")?.takeIf { it.isNotBlank() }
+if (apkOutDir != null) {
+    tasks.register<Copy>("exportApks") {
+        val dest = file(apkOutDir)
+        onlyIf { dest.exists() || dest.mkdirs() }
+        from(layout.buildDirectory.dir("outputs/apk")) {
+            include("**/*.apk")
+            exclude("**/*androidTest*.apk")
+        }
+        into(dest)
+        eachFile { relativePath = RelativePath(true, name) }
+        includeEmptyDirs = false
+    }
+}

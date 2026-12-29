@@ -65,10 +65,9 @@ internal fun PinyinKeysService.startPractice() {
     translateJob = lifecycleScope.launch {
         val result = onDemand("Couldn't start practice. Try again.") { cache, service ->
             strictTones = Settings(this@startPractice).strictTones
-            val svc = service()
-            val sentences = Translator(this@startPractice, svc, tone.value).translate(text)
+            val sentences = Translator(this@startPractice, service, tone.value).translate(text)
             val units = sentences.map { s ->
-                val d = cache.getDetails(s) ?: svc.details(s).also { cache.putDetails(s, it) }
+                val d = cache.getDetails(s) ?: service().details(s).also { cache.putDetails(s, it) }
                 Practice.buildUnits(s, d)
                     ?: throw TranslationException("Couldn't line up the pinyin. Try again.")
             }
