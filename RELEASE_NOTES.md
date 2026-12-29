@@ -1,7 +1,27 @@
 A personal Android keyboard that shows Chinese and pinyin for the English you type.
 
 **Install:** download `pinyin-keys-<version>.apk` below, open it on the phone, then turn on
-Pinyin Keys in the system keyboard settings. Add your Claude API key in the Pinyin Keys app.
+Pinyin Keys in the system keyboard settings. Add an API key in the Pinyin Keys app
+(DeepSeek via OpenRouter, OpenAI, Google Gemini, Qwen, or any OpenAI-compatible relay).
+
+## New in 1.12.0
+- **Provider-agnostic translation API (no Anthropic/Claude required):** Choose from
+  DeepSeek-Flash (US / OpenRouter), OpenAI (GPT-4.1 Nano), Google Gemini (2.5 Flash-Lite),
+  Qwen Turbo, DeepSeek Direct, or a custom HTTPS OpenAI-compatible endpoint, plus an
+  optional automatic fallback provider.
+- **Offline phrasebook unlocked without an API key:** Built-in phrases and cached
+  sentences now translate immediately even when no API key is configured.
+- **Android 15+ gesture-navigation & popup fixes:** Added bottom navigation-bar padding so
+  `!#1` and `⏎` are never intercepted by system controls; hoisted long-press accent and
+  punctuation popups so every alternate is fully visible and never clipped; keyboard now
+  opens reliably even with a hardware keyboard attached.
+- **Privacy & stability hardening:** Clipboard history persistence is now opt-in (off by
+  default), password and numeric OTP/PIN fields block clipboard and emoji, automatic
+  background warm-up pings are removed, `NextWords` is thread-safe, `SentenceCache` is a
+  fast singleton, and Keystore errors recover cleanly without crash-looping.
+- **Refreshed UI & Green Shadow theme:** Unified Light and Dark settings screens with
+  proper edge-to-edge status bar insets, clean grouped cards, consistent loading skeleton,
+  crisp Material icons, and a matte dark forest **Green Shadow** keyboard theme.
 
 ## New in 1.11.3
 - Fixed: the keyboard stayed on the symbols page, emoji or editing panel when you moved
