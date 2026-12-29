@@ -9,7 +9,7 @@ import java.io.File
  */
 object Clips {
     private const val IMAGE_PREFIX = "\u0000img:"
-    const val MAX_HISTORY = 15
+    const val MAX_HISTORY = 24
 
     fun imageEntry(fileName: String) = IMAGE_PREFIX + fileName
     fun isImage(entry: String) = entry.startsWith(IMAGE_PREFIX)

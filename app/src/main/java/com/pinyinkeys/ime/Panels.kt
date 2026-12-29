@@ -626,7 +626,7 @@ private fun EmojiCell(e: String, onEmoji: (String) -> Unit) {
 fun ClipboardHeader(onClose: () -> Unit, onClearHistory: () -> Unit) {
     val kb = LocalKb.current
     RibbonChrome {
-        RibbonIconButton(Icons.Outlined.Keyboard, "Keyboard", onClick = onClose)
+        RibbonIconButton(Icons.Outlined.DeleteSweep, "Clear history", onClick = onClearHistory)
         RibbonDivider()
         Text(
             "Clipboard",
@@ -635,7 +635,7 @@ fun ClipboardHeader(onClose: () -> Unit, onClearHistory: () -> Unit) {
             color = kb.label,
             modifier = Modifier.weight(1f).padding(start = 8.dp),
         )
-        RibbonIconButton(Icons.Outlined.DeleteSweep, "Clear history", onClick = onClearHistory)
+        RibbonIconButton(Icons.Outlined.Keyboard, "Keyboard", onClick = onClose)
     }
 }
 

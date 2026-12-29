@@ -4,6 +4,13 @@ A personal Android keyboard that shows Chinese and pinyin for the English you ty
 Pinyin Keys in the system keyboard settings. Add an API key in the Pinyin Keys app
 (DeepSeek via OpenRouter, OpenAI, Google Gemini, Qwen, or any OpenAI-compatible relay).
 
+## New in 1.12.4
+- **Clipboard header ergonomics:** Swapped the Clear history and Keyboard buttons in the
+  Clipboard header so closing back to the keyboard sits on the right (matching the
+  Clipboard button position) and Clear history sits safely on the left.
+- **Larger clipboard history:** Increased saved clipboard history capacity from 15 to 24
+  items.
+
 ## New in 1.12.3
 - **Clipboard & Paste everywhere:** Clipboard panel and the one-tap Paste chip now stay
   available in every field, including password, API key, and numeric OTP fields (sensitive
