@@ -234,8 +234,18 @@ class PinyinKeysService : InputMethodService(),
 
     internal fun addToSentence(word: String) {
         sentence += word
-        if (sentence.size > 2) sentence.removeAt(0)  // only the last two matter
+        if (sentence.size > 3) sentence.removeAt(0)
     }
+
+    /** Hypotheses kept for the previous committed word to power retroactive post-space fixes. */
+    internal data class PrevWordContext(
+        val committed: String,
+        val prevBefore: List<String>,
+        val hypotheses: List<Pair<String, Double>>,
+    )
+    internal var lastWordCtx: PrevWordContext? = null
+    /** Single-pass WordAnalysis cached from updateSuggestions so spacebar press doesn't recompute. */
+    @Volatile internal var cachedAnalysis: Pair<String, EnglishDictionary.WordAnalysis>? = null
     /** Set right after an autocorrect, so an immediate backspace can undo it. */
     internal var lastAutocorrect: Pair<String, String>? = null
     internal val suggestions = mutableStateOf<List<String>>(emptyList())
@@ -293,7 +303,10 @@ class PinyinKeysService : InputMethodService(),
         // Load dictionaries and learned data now, so the first words already get suggestions.
         loadLearning()
         lifecycleScope.launch {
-            dictionary = withContext(Dispatchers.IO) { PinyinDictionary.get(this@PinyinKeysService) }
+            dictionary = withContext(Dispatchers.IO) {
+                com.pinyinkeys.ime.translate.LocalPinyin.warmUp()
+                PinyinDictionary.get(this@PinyinKeysService)
+            }
         }
         // Get told about each new copy (Android allows this for the keyboard in use).
         getSystemService(android.content.ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
@@ -485,7 +498,15 @@ class PinyinKeysService : InputMethodService(),
     // instead of only when the keyboard is hidden.
     internal var wordsSinceSave = 0
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            com.pinyinkeys.ime.translate.MlKitTranslationService.releaseMemory()
+        }
+    }
+
     override fun onDestroy() {
+        com.pinyinkeys.ime.translate.MlKitTranslationService.releaseMemory()
         activeTranslationService?.cancelActive()
         translateJob?.cancel()
         cancelOnDemandJobs()
@@ -788,30 +809,53 @@ class PinyinKeysService : InputMethodService(),
      * Works out suggestions for the current word on a background thread, so typing never
      * waits for it; a newer keystroke cancels an older, unfinished lookup.
      */
+    internal var lastGeomKey = 0L
+
+    internal fun syncKeyGeometry(dict: EnglishDictionary) {
+        val rects = glide.keyRects
+        if (rects.size < 26) return
+        val q = rects['q'] ?: return
+        val m = rects['m'] ?: return
+        val sig = (q.left.toInt().toLong() shl 48) xor (q.width.toInt().toLong() shl 32) xor
+            (m.right.toInt().toLong() shl 16) xor m.height.toInt().toLong()
+        if (sig != lastGeomKey) {
+            lastGeomKey = sig
+            dict.updateKeyGeometry(rects)
+        }
+    }
+
     internal fun updateSuggestions() {
         suggestJob?.cancel()
         val dict = english
         val word = currentWord
         if (!suggestionsAllowed() || dict == null || word.isEmpty()) { suggestions.value = emptyList(); return }
+        syncKeyGeometry(dict)
         // Boosts from the sentence so far and your own word habits (copied for the background thread).
         val boosts = nextWords?.boosts(sentence.toList()) ?: emptyMap()
         val touches = touchesForWord()
         val autoOn = autocorrectOn
         val lm = contextModel()
+        val bi = bigramContext()
         suggestJob = lifecycleScope.launch {
-            val list = withContext(Dispatchers.Default) {
-                val s = dict.suggest(word, boost = boosts, touches = touches, lm = lm)
-                // Like Gboard: the middle slot (first in the list) is exactly what space will
-                // type, marked when it will replace your word; what you typed is on the left
-                // in quotes (tap it to keep it), and another option on the right.
-                val auto = if (autoOn) dict.autocorrect(word, touches, boosts, lm = lm) else null
-                if (auto != null && auto != word) {
+            val (analysis, list) = withContext(Dispatchers.Default) {
+                val res = dict.analyze(
+                    typed = word,
+                    boost = boosts,
+                    touches = touches,
+                    lm = lm,
+                    bigramScore = bi,
+                    computeAutocorrect = autoOn,
+                )
+                val s = res.suggestions
+                val auto = if (autoOn) res.autocorrect else null
+                val bar = if (auto != null && auto != word) {
                     val rest = s.filter { !it.equals(auto, ignoreCase = true) && !it.equals(word, ignoreCase = true) }
                     listOfNotNull(AUTO + auto, LITERAL + word, rest.getOrNull(0))
                 } else if (word.length >= 2 && !dict.isWord(word)) {
                     val rest = s.filter { !it.equals(word, ignoreCase = true) }
                     listOfNotNull(rest.getOrNull(0), LITERAL + word, rest.getOrNull(1))
                 } else s
+                res to bar
             }
             // Chinese and an emoji for the word you mean (the middle suggestion).
             val target = (list.firstOrNull() ?: word).removePrefix(AUTO).removePrefix(LITERAL)
@@ -821,6 +865,7 @@ class PinyinKeysService : InputMethodService(),
                 if (zh == null && emoji == null) null else WordHint(zh?.first, zh?.second, emoji)
             }
             if (currentWord == word) {
+                cachedAnalysis = word to analysis
                 suggestions.value = list
                 // Tied to this exact list: it disappears as soon as the suggestions change.
                 wordHint.value = hint?.let { list to it }
@@ -860,6 +905,12 @@ class PinyinKeysService : InputMethodService(),
         return { w -> m.contextBoost(w, before) }
     }
 
+    /** Bigram synergy P(right | left) for scoring word splits ("alot" -> "a lot"). */
+    internal fun bigramContext(): ((String, String) -> Double)? {
+        val m = ngrams ?: return null
+        return { left, right -> m.contextBoost(right, listOf(left)) }
+    }
+
     internal var loadedLearnVersion = -1
     internal var learningLoading = false
 
@@ -876,6 +927,7 @@ class PinyinKeysService : InputMethodService(),
                 val version = st.learnVersion
                 if (english != null && nextWords != null && version == loadedLearnVersion) return@withContext
                 val dict = EnglishDictionary.get(this@PinyinKeysService)
+                dict.warmTrie()
                 dict.userWords = st.userWords.toSet()
                 // Learned fixes and picks. Lists saved by older versions are cleaned up once:
                 // only believable fixes that autocorrect doesn't already make are kept.
@@ -1009,6 +1061,8 @@ class PinyinKeysService : InputMethodService(),
         currentWord = ""
         sentence.clear()
         lastAutocorrect = null
+        lastWordCtx = null
+        cachedAnalysis = null
         suggestions.value = emptyList()
         toolsForced.value = false
     }
@@ -1022,13 +1076,17 @@ class PinyinKeysService : InputMethodService(),
         val touches = touchesForWord()
         wordTouches.clear()
         currentWord = ""
+        val cached = cachedAnalysis?.takeIf { it.first == word }?.second
+        cachedAnalysis = null
         val prev = prevNonWord
         prevNonWord = null
+        val prevCtx = lastWordCtx
+        lastWordCtx = null
         if (word.isEmpty() || !suggestionsAllowed()) return
         var final = word
         val dict = english
-        // A space typed inside a word ("th e", "beca use"): the last word wasn't a word,
-        // and joined with this one it is. Put them back together.
+        val m = ngrams
+        // 1. A space typed inside a word ("th e", "beca use"): join if prev was a non-word.
         if (autocorrectOnly && prev != null && dict != null && autocorrectOn) {
             val joined = prev + word
             val expect = "$prev $word"
@@ -1048,8 +1106,39 @@ class PinyinKeysService : InputMethodService(),
                 return
             }
         }
-        if (autocorrectOnly && autocorrectOn) {
-            val fix = english?.autocorrect(word, touches, nextWords?.boosts(sentence.toList()) ?: emptyMap(), lm = contextModel())
+        // 2. Accidental space between two short real words ("to gether" -> "together", "be cause" -> "because").
+        val lastCommitted = sentence.lastOrNull()
+        if (autocorrectOnly && lastCommitted != null && dict != null && autocorrectOn) {
+            val merged = dict.compoundMerge(lastCommitted, word, m?.let { lm -> { a, b -> lm.count("$a $b") } })
+            val expect = "$lastCommitted $word"
+            if (merged != null && ic.getTextBeforeCursor(expect.length, 0)?.toString() == expect) {
+                markOwnEdit()
+                ic.deleteSurroundingText(expect.length, 0)
+                ic.commitText(merged, 1)
+                if (sentence.isNotEmpty()) sentence.removeAt(sentence.lastIndex)
+                lastAutocorrect = expect to merged
+                correctionNotice.value = expect to merged
+                mainHandler.removeCallbacks(hideCorrection)
+                mainHandler.postDelayed(hideCorrection, 2500)
+                nextWords?.learn(sentence, merged)
+                addToSentence(merged)
+                return
+            }
+        }
+        val sentenceBeforeWord = sentence.toList()
+        var wordHypotheses: List<Pair<String, Double>> = cached?.hypotheses ?: emptyList()
+        if (autocorrectOnly && autocorrectOn && dict != null) {
+            val analysis = cached ?: dict.analyze(
+                typed = word,
+                n = 1,
+                boost = nextWords?.boosts(sentenceBeforeWord) ?: emptyMap(),
+                touches = touches,
+                lm = contextModel(),
+                bigramScore = bigramContext(),
+                computeAutocorrect = true,
+            )
+            wordHypotheses = analysis.hypotheses
+            val fix = analysis.autocorrect
             if (fix != null && fix != word) {
                 markOwnEdit()
                 ic.deleteSurroundingText(word.length, 0)
@@ -1060,6 +1149,38 @@ class PinyinKeysService : InputMethodService(),
                 mainHandler.postDelayed(hideCorrection, 2500)
                 final = fix
             }
+        }
+        // 3. Retroactive post-space context correction (e.g. "form home" -> "from home", "ill be" -> "I'll be").
+        if (autocorrectOnly && autocorrectOn && dict != null && m != null && prevCtx != null && ' ' !in final) {
+            val retro = dict.retroactiveFix(
+                committedPrev = prevCtx.committed,
+                prevHypotheses = prevCtx.hypotheses,
+                prevBefore = prevCtx.prevBefore,
+                nextWord = final,
+                nextBoost = { w, before -> m.contextBoost(w, before) },
+            )
+            if (retro != null && retro != prevCtx.committed) {
+                val expect = "${prevCtx.committed} $final"
+                val replacement = "$retro $final"
+                if (ic.getTextBeforeCursor(expect.length, 0)?.toString() == expect) {
+                    markOwnEdit()
+                    ic.beginBatchEdit()
+                    ic.deleteSurroundingText(expect.length, 0)
+                    ic.commitText(replacement, 1)
+                    ic.endBatchEdit()
+                    if (sentence.isNotEmpty() && sentence.last() == prevCtx.committed) {
+                        sentence[sentence.lastIndex] = retro
+                    }
+                    lastAutocorrect = expect to replacement
+                    correctionNotice.value = prevCtx.committed to retro
+                    mainHandler.removeCallbacks(hideCorrection)
+                    mainHandler.postDelayed(hideCorrection, 2500)
+                }
+            }
+        }
+        // Save hypotheses of this word so the next word can retroactively disambiguate it.
+        if (' ' !in final && wordHypotheses.size >= 2) {
+            lastWordCtx = PrevWordContext(final, sentenceBeforeWord, wordHypotheses)
         }
         // 5. You erased a non-word and typed a real word in its place: learn that typo.
         val erased = erasedWord

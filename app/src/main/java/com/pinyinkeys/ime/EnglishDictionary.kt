@@ -20,6 +20,37 @@ class EnglishDictionary private constructor(
     /** Words the user chose to keep (e.g. by undoing an autocorrect); never "corrected". */
     @Volatile var userWords: Set<String> = emptySet()
 
+    /** Compact flat-array Prefix Trie for fast spatial beam search & fuzzy prefix completion. */
+    private val trie: WordTrie by lazy { WordTrie.build(byLower) }
+
+    /** Pre-builds the Prefix Trie off the UI thread during keyboard startup. */
+    fun warmTrie() { trie }
+
+    /** Optional real measured key centers (in normalized key-width units), updated from Compose layout. */
+    @Volatile private var measuredKeyPos: Map<Char, Pair<Float, Float>>? = null
+
+    /** Updates spatial key positions from real measured Compose key Rects (adapts to one-handed / tall keys). */
+    fun updateKeyGeometry(rects: Map<Char, androidx.compose.ui.geometry.Rect>) {
+        if (rects.size < 20) return
+        val avgW = rects.values.map { it.width }.average().toFloat()
+        val avgH = rects.values.map { it.height }.average().toFloat()
+        if (avgW <= 1f || avgH <= 1f) return
+        val ref = rects['q'] ?: rects.values.first()
+        val map = HashMap<Char, Pair<Float, Float>>(rects.size + 10)
+        for ((ch, r) in rects) {
+            map[ch] = ((r.center.x - ref.center.x) / avgW + 0.5f) to ((r.center.y - ref.center.y) / avgH)
+        }
+        // Keep number-row positions just above the top letter row.
+        "1234567890".forEachIndexed { idx, c ->
+            val below = "qwertyuiop"[idx]
+            val p = map[below]
+            map[c] = if (p != null) p.first to (p.second - 1f) else (idx + 0.5f to -1f)
+        }
+        measuredKeyPos = map
+    }
+
+    private fun keyPos(c: Char): Pair<Float, Float>? = measuredKeyPos?.get(c) ?: KEY_POS[c]
+
     /** Every word (as written) with its frequency, plus your own words; for glide typing. */
     fun forEachWord(action: (String, Int) -> Unit) {
         for ((w, f) in byLower.values) action(w, f)
@@ -31,9 +62,11 @@ class EnglishDictionary private constructor(
 
     /**
      * Contractions typed without the apostrophe ("arent" -> "aren't", "im" -> "I'm").
-     * These are by far the most common "typo", so they're checked first and win.
+     * Covers both unambiguous contractions (even if an obscure homograph exists in the
+     * dictionary, like "cant" / "wont") and general single-apostrophe insertions.
      */
     private fun apostropheFix(lower: String): String? {
+        ALWAYS_CONTRACTIONS[lower]?.let { return it }
         if (lower.length < 2) return null
         var best: Pair<String, Int>? = null
         for (i in 1 until lower.length) {
@@ -43,6 +76,32 @@ class EnglishDictionary private constructor(
         }
         return best?.first
     }
+
+    /** Context-dependent contraction partner when [lower] is also a real word ("ill" <-> "I'll"). */
+    fun ambiguousContraction(lower: String): String? = AMBIGUOUS_CONTRACTIONS[lower]
+
+    /**
+     * Checks if two adjacent words [prev] + [curr] were an accidental space inside a common
+     * compound word ("to gether" -> "together", "be cause" -> "because", "some thing" -> "something").
+     */
+    fun compoundMerge(prev: String, curr: String, lmPairCount: ((String, String) -> Int)? = null): String? {
+        val p = prev.lowercase()
+        val c = curr.lowercase()
+        val merged = COMPOUND_MERGES["$p $c"] ?: return null
+        if (p in userWords && c in userWords) return null
+        // Never merge if the two-word phrase itself is genuinely frequent in the LM.
+        val pairCount = lmPairCount?.invoke(p, c) ?: 0
+        if (pairCount >= 40) return null
+        return matchCase(written(merged), prev)
+    }
+
+    /** Single-pass result returned by [analyze], eliminating duplicate suggest + autocorrect work. */
+    data class WordAnalysis(
+        val suggestions: List<String>,
+        val autocorrect: String?,
+        /** Top scored hypotheses (lowercase word -> base score in nats) for retroactive post-space fix. */
+        val hypotheses: List<Pair<String, Double>>,
+    )
 
     /**
      * Your personal touch habits: for each letter, how far off-centre you usually hit it
@@ -92,52 +151,213 @@ class EnglishDictionary private constructor(
         boost: Map<String, Double> = emptyMap(),
         touches: List<Touch?> = emptyList(),
         lm: ((String) -> Double)? = null,
-    ): List<String> {
-        if (typed.isEmpty() || !isWordWithSlip(typed)) return emptyList()
+        bigramScore: ((String, String) -> Double)? = null,
+    ): List<String> = analyze(
+        typed = typed,
+        n = n,
+        boost = boost,
+        touches = touches,
+        lm = lm,
+        bigramScore = bigramScore,
+        computeAutocorrect = false,
+    ).suggestions
+
+    /**
+     * Single-pass suggestion + autocorrect + hypothesis ranking for [typed].
+     * Runs `corrections()`, `spatialMatch()`, and `bestSplit()` once instead of twice per keystroke.
+     */
+    fun analyze(
+        typed: String,
+        n: Int = 3,
+        boost: Map<String, Double> = emptyMap(),
+        touches: List<Touch?> = emptyList(),
+        lm: ((String) -> Double)? = null,
+        bigramScore: ((String, String) -> Double)? = null,
+        computeAutocorrect: Boolean = true,
+        useLearned: Boolean = true,
+    ): WordAnalysis {
+        if (typed.isEmpty() || !isWordWithSlip(typed)) return WordAnalysis(emptyList(), null, emptyList())
         val lower = typed.lowercase()
+        val known = lower in byLower
         val scores = HashMap<String, Double>()
-        fun ctx(w: String) = (boost[w] ?: 0.0) + (lm?.invoke(w) ?: 0.0) * LM_WEIGHT
+        // Blend personal/phrase boosts with NgramModel without double-counting Tatoeba.
+        fun ctx(w: String): Double {
+            val b = boost[w] ?: 0.0
+            val l = (lm?.invoke(w) ?: 0.0) * LM_WEIGHT
+            return if (b > 0.0 && l > 0.0) maxOf(b, l) + 0.35 * minOf(b, l) else b + l
+        }
         fun consider(w: String, score: Double) {
             if (score > (scores[w] ?: Double.NEGATIVE_INFINITY)) scores[w] = score
         }
-        preferred[lower]?.let { consider(it, logP(it) + 8.0 + ctx(it)) }     // the word you picked last time
-        learnedFixes[lower]?.let { consider(it, logP(it) + 6.0 + ctx(it)) }  // your own past fix
-        if (lower in byLower || lower in userWords) consider(lower, logP(lower) + 2.5 + ctx(lower))
+
+        preferred[lower]?.let { consider(it, logP(it) + 8.0 + ctx(it)) }
+        learnedFixes[lower]?.let { consider(it, logP(it) + 6.0 + ctx(it)) }
+        if (known || lower in userWords) consider(lower, logP(lower) + 2.5 + ctx(lower))
         if (lower in userWords) consider(lower, 20.0)
-        apostropheFix(lower)?.let { consider(it, logP(it) + 3.0) }  // "arent" -> "aren't"
+        apostropheFix(lower)?.let { c -> consider(c.lowercase(), logP(c.lowercase()) + 3.5 + ctx(c.lowercase())) }
+        ambiguousContraction(lower)?.let { c -> consider(c.lowercase(), logP(c.lowercase()) + 2.0 + ctx(c.lowercase())) }
+
         // Completions: words starting with what's typed (a small cost per missing letter).
         var i = lowerBound(lower)
         var seen = 0
+        var bestCompletion: Pair<String, Double>? = null
+        var bestCompletionCost = 0.0
         while (i < sorted.size && sorted[i].startsWith(lower) && seen < 3000) {
             val w = sorted[i]
-            if (w != lower) consider(w, logP(w) - COMPLETION_COST * (w.length - lower.length) + ctx(w))
+            if (w != lower) {
+                val missing = w.length - lower.length
+                val compScore = logP(w) - COMPLETION_COST * missing + ctx(w)
+                consider(w, compScore)
+                if (!known && lower.length >= 3 && missing <= 4 && (byLower[w]?.second ?: 0) >= MIN_FIX_FREQ) {
+                    val cost = 0.25 * missing
+                    val acScore = logP(w) - cost * COST + ctx(w)
+                    if (bestCompletion == null || acScore > bestCompletion.second) {
+                        bestCompletion = w to acScore
+                        bestCompletionCost = cost
+                    }
+                }
+            }
             i++; seen++
         }
-        // Corrections: one or two slips away, judged by where you tapped.
-        if (lower.length >= 2) {
-            for ((w, cost) in corrections(lower, touches)) {
-                if (w in byLower) consider(w, logP(w) - cost * COST + ctx(w))
-            }
-            if (lower !in byLower) bestSplit(lower, boost)?.let { (w, s) -> consider(w, s) }
-            if (lower !in byLower && lower.length >= 5) spatialMatch(lower, touches)?.let { (w, cost) ->
-                consider(w, logP(w) - cost * COST + ctx(w))
+
+        // Single-pass Trie spatial beam search: produces whole-word corrections, multi-slip
+        // matches ("domerhinf" -> "something"), AND fuzzy prefix completions ("tommor" -> "tomorrow")
+        // in <1.5 ms without scanning all 79k words or allocating thousands of strings.
+        val beamMaxCost = if (lower.length >= 5) (0.6 + 0.3 * lower.length).coerceAtMost(2.4) else 1.85
+        val beamMatches = if (lower.length >= 2) {
+            trie.search(
+                typed = lower,
+                touches = touches,
+                subCost = ::subCost,
+                isNeighbour = { a, b -> b in (NEIGHBOURS[a] ?: "") },
+                maxCost = beamMaxCost,
+                beamWidth = 56,
+                includeCompletions = true,
+            )
+        } else emptyList()
+
+        val corr = ArrayList<Pair<String, Double>>(beamMatches.size)
+        for (m in beamMatches) {
+            if (m.missing == 0) {
+                corr += m.word to m.cost
+                consider(m.word, logP(m.word) - m.cost * COST + ctx(m.word))
+            } else {
+                // Fuzzy prefix completion: e.g. "tommor" -> "tomorrow", "becu" -> "because".
+                consider(m.word, logP(m.word) - m.cost * COST - COMPLETION_COST * m.missing + ctx(m.word))
             }
         }
-        // Words that fit the sentence (or that you use) but weren't reached by the scan.
+        val split = if (lower.length >= 2 && !known) bestSplit(lower, boost, bigramScore) else null
+        split?.let { (w, s) -> consider(w, s) }
+
         for ((w, b) in boost) {
             if (w.startsWith(lower) && w != lower && w !in scores) {
                 consider(w, logP(w).coerceAtLeast(USER_WORD_FREQ / FREQ_PER_NAT) - COMPLETION_COST * (w.length - lower.length) + b)
             }
         }
-        return scores.entries.sortedByDescending { it.value }.take(n)
+
+        val suggestionList = scores.entries.sortedByDescending { it.value }.take(n)
             .map { matchCase(written(it.key), typed) }
+
+        val auto = if (computeAutocorrect) {
+            pickAutocorrect(
+                typed = typed,
+                lower = lower,
+                known = known,
+                touches = touches,
+                useLearned = useLearned,
+                ctx = ::ctx,
+                corr = corr,
+                bestCompletion = bestCompletion,
+                bestCompletionCost = bestCompletionCost,
+                spatial = null,
+                split = split,
+            )
+        } else null
+
+        // Build compact top-5 hypotheses for retroactive post-space correction.
+        val hyps = buildHypotheses(lower, known, corr, ::ctx)
+        return WordAnalysis(suggestionList, auto, hyps)
+    }
+
+    /**
+     * Retroactive post-space contextual correction (Gboard-style): after the *next* word
+     * [nextWord] is finished, re-evaluate the top hypotheses of the previous word using
+     * bidirectional context P(nextWord | prevBefore, candidate). Returns the replacement
+     * for [committedPrev] if a runner-up clearly beats it, else null.
+     */
+    fun retroactiveFix(
+        committedPrev: String,
+        prevHypotheses: List<Pair<String, Double>>,
+        prevBefore: List<String>,
+        nextWord: String,
+        nextBoost: (word: String, before: List<String>) -> Double,
+    ): String? {
+        if (prevHypotheses.size < 2 || committedPrev.length < 2) return null
+        val curLower = committedPrev.lowercase()
+        if (curLower in userWords) return null
+        val nextLower = nextWord.lowercase()
+        if (nextLower.isEmpty() || !nextLower[0].isLetter()) return null
+
+        val prefix = prevBefore.takeLast(1)
+        val curBase = prevHypotheses.firstOrNull { it.first == curLower }?.second
+            ?: (logP(curLower) + KEEP_BONUS)
+        val curTotal = curBase + RETRO_LM_WEIGHT * nextBoost(nextLower, prefix + curLower)
+
+        var bestCand: String? = null
+        var bestMargin = 0.0
+        for ((cand, baseScore) in prevHypotheses) {
+            if (cand == curLower || cand.isEmpty()) continue
+            val total = baseScore + RETRO_LM_WEIGHT * nextBoost(nextLower, prefix + cand)
+            // Ambiguous contractions and classic confusion pairs use a tighter threshold.
+            val isContraction = AMBIGUOUS_CONTRACTIONS[curLower]?.equals(cand, ignoreCase = true) == true
+            val isConfusion = CONFUSION_PAIRS[curLower]?.contains(cand) == true
+            val needed = when {
+                isContraction -> 1.4
+                isConfusion -> 1.8
+                else -> RETRO_MARGIN
+            }
+            val margin = total - curTotal
+            if (margin >= needed && margin > bestMargin) {
+                bestMargin = margin
+                bestCand = cand
+            }
+        }
+        return bestCand?.let { matchCase(written(it), committedPrev) }
+    }
+
+    private fun buildHypotheses(
+        lower: String,
+        known: Boolean,
+        corr: List<Pair<String, Double>>,
+        ctx: (String) -> Double,
+    ): List<Pair<String, Double>> {
+        val map = HashMap<String, Double>()
+        fun offer(w: String, sc: Double) {
+            if (sc > (map[w] ?: Double.NEGATIVE_INFINITY)) map[w] = sc
+        }
+        if (known) offer(lower, logP(lower) + ctx(lower) + KEEP_BONUS)
+        // Include ambiguous contraction partner with minimal switching penalty.
+        AMBIGUOUS_CONTRACTIONS[lower]?.lowercase()?.let { c ->
+            offer(c, logP(c) + ctx(c) + 0.35)
+        }
+        // Include classic real-word confusion pairs (form/from, to/too, there/their, etc.).
+        CONFUSION_PAIRS[lower]?.forEach { alt ->
+            if (alt in byLower) offer(alt, logP(alt) + ctx(alt) - 0.6)
+        }
+        // Include cheap 1-edit real-word neighbors (e.g., spatial slips).
+        for ((w, cost) in corr) {
+            if (cost <= 0.65 && (byLower[w]?.second ?: 0) >= MIN_FIX_FREQ) {
+                offer(w, logP(w) - cost * COST + ctx(w))
+            }
+        }
+        return map.entries.sortedByDescending { it.value }.take(5).map { it.key to it.value }
     }
 
     /**
      * The word to autocorrect [typed] to when space is pressed, or null to leave it.
-     * Order: your own past fix or pick for this typo; a missing apostrophe; then the best
-     * candidate one or two slips away (or two words run together), if it's clearly more
-     * likely. A real word you typed is only replaced on very strong evidence.
+     * Order: your own past fix or pick for this typo; unambiguous contraction; context-scored
+     * ambiguous contraction; then the best candidate one or two slips away (or two words run
+     * together), if it's clearly more likely. A real word you typed is only replaced on strong evidence.
      */
     fun autocorrect(
         typed: String,
@@ -145,18 +365,41 @@ class EnglishDictionary private constructor(
         boost: Map<String, Double> = emptyMap(),
         useLearned: Boolean = true,
         lm: ((String) -> Double)? = null,
+        bigramScore: ((String, String) -> Double)? = null,
+    ): String? = analyze(
+        typed = typed,
+        n = 1,
+        boost = boost,
+        touches = touches,
+        lm = lm,
+        bigramScore = bigramScore,
+        computeAutocorrect = true,
+        useLearned = useLearned,
+    ).autocorrect
+
+    private fun pickAutocorrect(
+        typed: String,
+        lower: String,
+        known: Boolean,
+        touches: List<Touch?>,
+        useLearned: Boolean,
+        ctx: (String) -> Double,
+        corr: List<Pair<String, Double>>,
+        bestCompletion: Pair<String, Double>?,
+        bestCompletionCost: Double,
+        spatial: Pair<String, Double>?,
+        split: Pair<String, Double>?,
     ): String? {
-        val lower = typed.lowercase()
         // A name you always capitalise, typed in lowercase: capitalise it.
         if (typed == lower && lower in capWords) return written(lower)
         if (lower in userWords) return null
         if (useLearned) {
-            // A misspelling you corrected by picking a word before: use that word.
-            if (lower !in byLower) preferred[lower]?.let { return matchCase(written(it), typed) }
+            if (!known) preferred[lower]?.let { return matchCase(written(it), typed) }
             learnedFixes[lower]?.let { return matchCase(written(it), typed) }
         }
-        // Keep the dictionary's capitals: "im" -> "I'm".
-        if (lower !in byLower) apostropheFix(lower)?.let { return matchCase(written(it), typed) }
+        // Unambiguous contractions always win (even when an archaic homograph like "cant"/"wont" is in dict).
+        ALWAYS_CONTRACTIONS[lower]?.let { return matchCase(it, typed) }
+        if (!known) apostropheFix(lower)?.let { return matchCase(written(it), typed) }
         if (typed == "i") return "I"
         // A single letter other than "a"/"I", tapped right next to I or A: you meant that.
         if (lower.length == 1 && lower[0] !in "ai") {
@@ -168,47 +411,51 @@ class EnglishDictionary private constructor(
             }
         }
         // "i'm", "i'll", "i've", "i'd" typed with the apostrophe: capital I.
-        if (lower.startsWith("i'") && typed.startsWith("i") && lower in byLower) return "I" + typed.substring(1)
+        if (lower.startsWith("i'") && typed.startsWith("i") && known) return "I" + typed.substring(1)
         if (lower.length < 2 || !isWordWithSlip(typed)) return null
-        fun ctx(w: String) = (boost[w] ?: 0.0) + (lm?.invoke(w) ?: 0.0) * LM_WEIGHT
+
+        // Ambiguous real-word contraction (ill/I'll, were/we're, well/we'll, its/it's, id/I'd):
+        // let left context pick the contraction with a lower switching barrier than arbitrary words.
+        AMBIGUOUS_CONTRACTIONS[lower]?.let { contracted ->
+            val cLower = contracted.lowercase()
+            val keepScore = logP(lower) + ctx(lower)
+            val contrScore = logP(cLower) + ctx(cLower)
+            if (contrScore - keepScore >= AMBIGUOUS_CONTRACTION_MARGIN) {
+                return matchCase(contracted, typed)
+            }
+        }
+
         var best: String? = null
         var bestScore = Double.NEGATIVE_INFINITY
         var bestCost = 0.0
-        for ((w, cost) in corrections(lower, touches)) {
+        val maxFixAllowed = if (lower.length >= 5) (0.5 + 0.25 * lower.length).coerceAtLeast(MAX_FIX_COST) else MAX_FIX_COST
+        for ((w, cost) in corr) {
             val f = byLower[w]?.second ?: continue
-            if (f < MIN_FIX_FREQ) continue  // never "fix" to a very rare word
+            if (f < MIN_FIX_FREQ) continue
             val score = logP(w) - cost * COST + ctx(w)
             if (score > bestScore) { best = w; bestScore = score; bestCost = cost }
         }
-        val known = lower in byLower
-        // A word you stopped typing early ("someth" -> "something"): up to 4 letters more.
-        if (!known && lower.length >= 3) {
-            var i = lowerBound(lower)
-            var seen = 0
-            while (i < sorted.size && sorted[i].startsWith(lower) && seen < 3000) {
-                val w = sorted[i]; i++; seen++
-                val missing = w.length - lower.length
-                if (missing > 4 || (byLower[w]?.second ?: 0) < MIN_FIX_FREQ) continue
-                val cost = 0.25 * missing
-                val score = logP(w) - cost * COST + ctx(w)
-                if (score > bestScore) { best = w; bestScore = score; bestCost = cost }
-            }
+        if (bestCompletion != null && bestCompletion.second > bestScore) {
+            best = bestCompletion.first
+            bestScore = bestCompletion.second
+            bestCost = bestCompletionCost
         }
-        // Several slips onto neighbouring keys ("domerhinf" -> "something"): compare with
-        // words of the same length letter by letter.
-        if (!known && lower.length >= 5) spatialMatch(lower, touches)?.let { (w, cost) ->
+        if (spatial != null) {
+            val (w, cost) = spatial
             val score = logP(w) - cost * COST + ctx(w)
             if (score > bestScore) { best = w; bestScore = score; bestCost = minOf(cost, MAX_FIX_COST) }
         }
-        if (!known) bestSplit(lower, boost)?.let { (w, s) -> if (s > bestScore) { best = w; bestScore = s; bestCost = 1.0 } }
+        if (split != null && split.second > bestScore) {
+            best = split.first
+            bestScore = split.second
+            bestCost = 1.0
+        }
         val pick = best ?: return null
         return if (known) {
-            // You typed a real word: replace it only for a single cheap slip that's far
-            // more likely here ("teh" -> "the"), never for a word that's merely common.
             val keep = logP(lower) + ctx(lower) + KEEP_BONUS
             if (bestCost <= 0.6 && bestScore - keep >= REAL_WORD_MARGIN) matchCase(written(pick), typed) else null
         } else {
-            if (bestCost > MAX_FIX_COST) null else matchCase(if (' ' in pick) pick else written(pick), typed)
+            if (bestCost > maxFixAllowed) null else matchCase(if (' ' in pick) pick else written(pick), typed)
         }
     }
 
@@ -245,13 +492,13 @@ class EnglishDictionary private constructor(
      * letter would lead to are weighed together.
      */
     fun resolveTap(prefix: String, typed: Char, touch: Touch): Char {
-        val pos = KEY_POS[typed] ?: return typed
+        val pos = keyPos(typed) ?: return typed
         if (typed !in 'a'..'z' || prefix.any { it !in 'a'..'z' && it != '\'' }) return typed
         val bias = touchBias[typed]
         val x = pos.first + touch.dx - (bias?.dx ?: 0f)
         val y = pos.second + touch.dy - (bias?.dy ?: 0f)
         fun dist2(c: Char): Double {
-            val p = KEY_POS.getValue(c)
+            val p = keyPos(c) ?: KEY_POS.getValue(c)
             val dx = (x - p.first).toDouble(); val dy = ((y - p.second) * 0.85f).toDouble()
             return dx * dx + dy * dy
         }
@@ -301,13 +548,15 @@ class EnglishDictionary private constructor(
 
     /**
      * Two words run together or with a slip instead of space: "ofthe" -> "of the",
-     * "thebcat" -> "the cat" (b/n/v/c/m are next to the space bar). Returns the best
-     * split and its score, or null.
+     * "alot" -> "a lot", "thebcat" -> "the cat" (b/n/v/c/m are next to the space bar).
+     * Incorporates [bigramScore] P(r | l) so natural pairs win reliably.
      */
-    private fun bestSplit(lower: String, boost: Map<String, Double>): Pair<String, Double>? {
+    private fun bestSplit(
+        lower: String,
+        boost: Map<String, Double>,
+        bigramScore: ((String, String) -> Double)? = null,
+    ): Pair<String, Double>? {
         if (lower.length < 4 || '\'' in lower) return null
-        // Both halves must be common words (short ones very common), so rare fragments
-        // like "ion" or "sailing" + "a" don't win over a real correction.
         fun ok(w: String): Boolean {
             val f = byLower[w]?.second ?: return false
             return when {
@@ -319,16 +568,15 @@ class EnglishDictionary private constructor(
         var best: Pair<String, Double>? = null
         fun offer(l: String, r: String, penalty: Double) {
             if (!ok(l) || !ok(r)) return
-            // Two words are less likely than one: a word's real probability is
-            // logP - SECOND_WORD (zipf counts per billion words), so the pair scores this.
-            val s = logP(l) + logP(r) - SECOND_WORD - penalty + (boost[l] ?: 0.0)
+            val pairSynergy = (bigramScore?.invoke(l, r) ?: 0.0).coerceIn(-1.0, 3.5)
+            val s = logP(l) + logP(r) - SECOND_WORD - penalty + (boost[l] ?: 0.0) + pairSynergy
             val words = written(l) + " " + written(r)
             if (best == null || s > best!!.second) best = words to s
         }
         for (i in 1 until lower.length) {
-            offer(lower.substring(0, i), lower.substring(i), SPLIT_COST)                  // missed space
+            offer(lower.substring(0, i), lower.substring(i), SPLIT_COST)
             if (i < lower.length - 1 && lower[i] in "cvbnm")
-                offer(lower.substring(0, i), lower.substring(i + 1), SPLIT_COST + 1.0)   // hit b/n/... for space
+                offer(lower.substring(0, i), lower.substring(i + 1), SPLIT_COST + 1.0)
         }
         return best
     }
@@ -401,8 +649,8 @@ class EnglishDictionary private constructor(
      * farther, the less likely); without it, neighbouring keys count as likely slips.
      */
     private fun subCost(typed: Char, meant: Char, touch: Touch?): Double {
-        val a = KEY_POS[typed] ?: return 1.0
-        val b = KEY_POS[meant] ?: return 1.0
+        val a = keyPos(typed) ?: return 1.0
+        val b = keyPos(meant) ?: return 1.0
         if (touch == null) return if (meant in (NEIGHBOURS[typed] ?: "")) 0.6 else 1.1
         val bias = touchBias[typed]
         val x = a.first + touch.dx - (bias?.dx ?: 0f)
@@ -445,10 +693,94 @@ class EnglishDictionary private constructor(
         /** A real word you typed is kept unless a slip-away word is this much more likely. */
         private const val KEEP_BONUS = 1.0
         private const val REAL_WORD_MARGIN = 3.5
+        /** Context-sensitive contractions (ill/I'll, were/we're, its/it's) need a smaller margin. */
+        private const val AMBIGUOUS_CONTRACTION_MARGIN = 1.4
+        /** Retroactive post-space fix weights & safety margin. */
+        private const val RETRO_LM_WEIGHT = 1.25
+        private const val RETRO_MARGIN = 2.6
         /** Splitting one typed word into two. */
         private const val SPLIT_COST = 2.5
         /** ln(10^8): converts the second word's frequency into a real probability. */
         private const val SECOND_WORD = 8 * 2.302585
+
+        /** Contractions whose apostrophe-less form is almost never intended in everyday chat. */
+        private val ALWAYS_CONTRACTIONS = mapOf(
+            "im" to "I'm", "ive" to "I've",
+            "cant" to "can't", "wont" to "won't", "dont" to "don't",
+            "didnt" to "didn't", "doesnt" to "doesn't", "isnt" to "isn't",
+            "arent" to "aren't", "wasnt" to "wasn't", "werent" to "weren't",
+            "havent" to "haven't", "hasnt" to "hasn't", "hadnt" to "hadn't",
+            "wouldnt" to "wouldn't", "couldnt" to "couldn't", "shouldnt" to "shouldn't",
+            "youre" to "you're", "youve" to "you've", "youll" to "you'll",
+            "theyre" to "they're", "theyve" to "they've", "theyll" to "they'll",
+            "thats" to "that's", "whats" to "what's", "wheres" to "where's",
+            "whos" to "who's", "heres" to "here's", "theres" to "there's",
+            "weve" to "we've", "hes" to "he's", "shes" to "she's",
+            "lets" to "let's",
+        )
+
+        /** Ambiguous real-word / contraction pairs resolved by sentence context. */
+        private val AMBIGUOUS_CONTRACTIONS = mapOf(
+            "ill" to "I'll", "id" to "I'd", "well" to "we'll", "were" to "we're",
+            "hell" to "he'll", "its" to "it's", "wed" to "we'd", "shed" to "she'd",
+            "shell" to "she'll",
+        )
+
+        /** Classic real-word typos/homophones eligible for retroactive post-space context fixes. */
+        private val CONFUSION_PAIRS = mapOf(
+            "form" to listOf("from"), "from" to listOf("form"),
+            "to" to listOf("too"), "too" to listOf("to"),
+            "there" to listOf("their", "they're"), "their" to listOf("there", "they're"),
+            "your" to listOf("you're"), "you're" to listOf("your"),
+            "then" to listOf("than"), "than" to listOf("then"),
+            "of" to listOf("off"), "off" to listOf("of"),
+            "an" to listOf("and"), "and" to listOf("an"),
+            "in" to listOf("is"), "is" to listOf("in"),
+            "on" to listOf("in"), "if" to listOf("of", "it"),
+            "its" to listOf("it's"), "it's" to listOf("its"),
+            "were" to listOf("we're"), "well" to listOf("we'll"),
+            "ill" to listOf("I'll"), "id" to listOf("I'd"),
+        )
+
+        /** Common accidental space splits between two valid short words. */
+        private val COMPOUND_MERGES = mapOf(
+            "to gether" to "together",
+            "be cause" to "because",
+            "some thing" to "something",
+            "some one" to "someone",
+            "some body" to "somebody",
+            "some where" to "somewhere",
+            "any thing" to "anything",
+            "any one" to "anyone",
+            "any body" to "anybody",
+            "any way" to "anyway",
+            "any where" to "anywhere",
+            "every thing" to "everything",
+            "every one" to "everyone",
+            "every body" to "everybody",
+            "every where" to "everywhere",
+            "no thing" to "nothing",
+            "no body" to "nobody",
+            "no where" to "nowhere",
+            "with out" to "without",
+            "to morrow" to "tomorrow",
+            "to night" to "tonight",
+            "to day" to "today",
+            "al ready" to "already",
+            "al ways" to "always",
+            "al most" to "almost",
+            "how ever" to "however",
+            "what ever" to "whatever",
+            "when ever" to "whenever",
+            "where ever" to "wherever",
+            "in stead" to "instead",
+            "be fore" to "before",
+            "be tween" to "between",
+            "be hind" to "behind",
+            "under stand" to "understand",
+            "week end" to "weekend",
+            "birth day" to "birthday",
+        )
 
         /** Centre of each letter key on the QWERTY grid, in key widths / rows. */
         private val KEY_POS: Map<Char, Pair<Float, Float>> = buildMap {

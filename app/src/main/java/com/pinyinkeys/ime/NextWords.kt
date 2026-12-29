@@ -153,11 +153,24 @@ class NextWords(private val context: Context) {
         return if (words.size >= 2) listOf(words[words.size - 2] + " " + last, last) else listOf(last)
     }
 
-    /** Saves the most-used learned pairs (a few thousand at most). */
+    /** Saves the most-used learned pairs with gentle recency decay so recent phrasing stays responsive. */
     fun save() {
         val snapshot = synchronized(lock) {
             if (!dirty) return
             dirty = false
+            // Gently decay counts once the most frequent personal pair exceeds 60, preventing
+            // year-old habits from permanently burying newer phrasing.
+            val maxCount = learned.values.maxOfOrNull { m -> m.values.maxOrNull() ?: 0 } ?: 0
+            if (maxCount > 60) {
+                for (m in learned.values) {
+                    val it = m.entries.iterator()
+                    while (it.hasNext()) {
+                        val e = it.next()
+                        val decayed = (e.value * 0.9f).toInt()
+                        if (decayed <= 0) it.remove() else e.setValue(decayed)
+                    }
+                }
+            }
             learned.flatMap { (p, m) -> m.map { (n, c) -> Triple(p, n, c) } }
         }
         val lines = snapshot

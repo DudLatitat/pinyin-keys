@@ -54,11 +54,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -75,6 +80,7 @@ import com.pinyinkeys.ime.OtpStore
 import com.pinyinkeys.ime.Screenshots
 import com.pinyinkeys.ime.Settings
 import com.pinyinkeys.ime.THEMES
+import com.pinyinkeys.ime.translate.MlKitTranslationService
 import com.pinyinkeys.ime.translate.ProviderPreset
 import com.pinyinkeys.ime.ui.Haptics
 import com.pinyinkeys.ime.ui.InsetDivider
@@ -321,6 +327,15 @@ private fun TranslationPage(settings: Settings) {
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var urlError by remember { mutableStateOf<String?>(null) }
     var advanced by remember { mutableStateOf(false) }
+    var offlineOn by remember { mutableStateOf(settings.offlineTranslate) }
+    var preferOffline by remember { mutableStateOf(settings.preferOffline) }
+    var offlineReady by remember { mutableStateOf(false) }
+    var offlineBusy by remember { mutableStateOf(false) }
+    var offlineMsg by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        offlineReady = withContext(Dispatchers.IO) { MlKitTranslationService.isModelReady(forceRefresh = true) }
+    }
 
     Column {
         SectionLabel("Provider")
@@ -377,6 +392,85 @@ private fun TranslationPage(settings: Settings) {
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    Column {
+        SectionLabel("Offline Pack (On-Device)")
+        SurfaceCard {
+            SwitchRow(
+                "Offline translation fallback",
+                if (offlineReady) "Ready on device (~20–50ms, works with no signal or API key)."
+                else "Downloads a ~35 MB on-device EN↔ZH pack (Google ML Kit).",
+                offlineOn,
+            ) { on ->
+                offlineOn = on
+                settings.offlineTranslate = on
+                offlineMsg = null
+                if (on && !offlineReady && !offlineBusy) {
+                    offlineBusy = true
+                    offlineMsg = "Downloading offline pack (~35 MB)…"
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) { MlKitTranslationService.downloadModel() }
+                        offlineBusy = false
+                        if (res.isSuccess) {
+                            offlineReady = true
+                            offlineMsg = "Offline pack ready."
+                        } else {
+                            offlineOn = false
+                            settings.offlineTranslate = false
+                            offlineMsg = "Download failed. Check internet connection."
+                        }
+                    }
+                }
+            }
+            if (offlineOn && offlineReady) {
+                InsetDivider()
+                SwitchRow(
+                    "Prefer offline first",
+                    "Use instant on-device translation before calling the cloud API.",
+                    preferOffline,
+                ) { on ->
+                    preferOffline = on
+                    settings.preferOffline = on
+                }
+            }
+            if (offlineReady && !offlineBusy) {
+                InsetDivider()
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            Haptics.selection(view)
+                            offlineBusy = true
+                            scope.launch {
+                                withContext(Dispatchers.IO) { MlKitTranslationService.deleteModel() }
+                                offlineBusy = false
+                                offlineReady = false
+                                offlineOn = false
+                                preferOffline = false
+                                settings.offlineTranslate = false
+                                settings.preferOffline = false
+                                offlineMsg = "Offline pack removed."
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    ) { Text("Remove offline pack") }
+                }
+            }
+            offlineMsg?.let { msg ->
+                Text(
+                    msg,
+                    fontSize = 13.sp,
+                    color = if (offlineReady) tokens.success else tokens.textSecondary,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 )
             }
         }

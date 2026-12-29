@@ -16,6 +16,15 @@
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
 
+# OkHttp optional non-Android TLS providers + houbb/pinyin reflection-safe rules.
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-keep class com.github.houbb.pinyin.** { *; }
+-dontwarn com.github.houbb.**
+
 # Keep class names readable (the code is open source anyway), so error messages
 # and logs name the real error type. Shrinking still removes unused code.
 -dontobfuscate

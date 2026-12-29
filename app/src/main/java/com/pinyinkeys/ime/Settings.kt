@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 import com.pinyinkeys.ime.translate.FallbackTranslationService
+import com.pinyinkeys.ime.translate.MlKitTranslationService
 import com.pinyinkeys.ime.translate.OpenAiCompatibleTranslationService
 import com.pinyinkeys.ime.translate.ProviderPreset
 import com.pinyinkeys.ime.translate.TranslationService
@@ -157,6 +158,16 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("auto_copy_codes", false)
         set(v) = prefs.edit().putBoolean("auto_copy_codes", v).apply()
 
+    /** Use Google ML Kit on-device EN<->ZH translation offline / as fallback when downloaded. */
+    var offlineTranslate: Boolean
+        get() = prefs.getBoolean("offline_translate", false)
+        set(v) = prefs.edit().putBoolean("offline_translate", v).apply()
+
+    /** When offlineTranslate is on, prefer 30ms local ML Kit before calling the cloud API. */
+    var preferOffline: Boolean
+        get() = prefs.getBoolean("prefer_offline", false)
+        set(v) = prefs.edit().putBoolean("prefer_offline", v).apply()
+
     /** Fix obvious typos when space is pressed. On by default. */
     var autocorrect: Boolean
         get() = prefs.getBoolean("autocorrect", true)
@@ -287,29 +298,52 @@ class Settings(context: Context) {
         ),
     ).apply()
 
-    /** Null when no API key is set yet. Wraps with fallback provider if configured. */
+    /**
+     * Resolves the active [TranslationService]: cloud primary + optional fallback cloud +
+     * optional ML Kit on-device offline engine (or offline-first when [preferOffline] is set).
+     * Returns null when neither an API key nor a downloaded offline pack is active.
+     */
     fun translationService(): TranslationService? {
+        val offlineReady = offlineTranslate && MlKitTranslationService.isModelReady()
+        val offlineSvc: TranslationService? = if (offlineReady) MlKitTranslationService() else null
+
         val primaryKey = apiKey
-        if (primaryKey.isEmpty()) return null
-        val p = provider
-        val primary = OpenAiCompatibleTranslationService(
-            apiKey = primaryKey,
-            baseUrl = baseUrl,
-            model = model,
-            supportsStrictJsonSchema = p.supportsStrictJsonSchema,
-            sendReasoningEffortNone = p.sendReasoningEffortNone,
-        )
+        val cloudPrimary: TranslationService? = if (primaryKey.isNotEmpty()) {
+            val p = provider
+            OpenAiCompatibleTranslationService(
+                apiKey = primaryKey,
+                baseUrl = baseUrl,
+                model = model,
+                supportsStrictJsonSchema = p.supportsStrictJsonSchema,
+                sendReasoningEffortNone = p.sendReasoningEffortNone,
+            )
+        } else null
+
         val fbKey = fallbackApiKey
-        if (fbKey.isEmpty()) return primary
-        val fb = fallbackProvider
-        val secondary = OpenAiCompatibleTranslationService(
-            apiKey = fbKey,
-            baseUrl = fb.defaultBaseUrl,
-            model = fb.defaultModel,
-            supportsStrictJsonSchema = fb.supportsStrictJsonSchema,
-            sendReasoningEffortNone = fb.sendReasoningEffortNone,
-        )
-        return FallbackTranslationService(primary, secondary)
+        val cloudFallback: TranslationService? = if (fbKey.isNotEmpty()) {
+            val fb = fallbackProvider
+            OpenAiCompatibleTranslationService(
+                apiKey = fbKey,
+                baseUrl = fb.defaultBaseUrl,
+                model = fb.defaultModel,
+                supportsStrictJsonSchema = fb.supportsStrictJsonSchema,
+                sendReasoningEffortNone = fb.sendReasoningEffortNone,
+            )
+        } else null
+
+        val cloudChain: TranslationService? = when {
+            cloudPrimary != null && cloudFallback != null -> FallbackTranslationService(cloudPrimary, cloudFallback)
+            cloudPrimary != null -> cloudPrimary
+            else -> null
+        }
+
+        return when {
+            offlineSvc != null && preferOffline ->
+                if (cloudChain != null) FallbackTranslationService(offlineSvc, cloudChain) else offlineSvc
+            cloudChain != null && offlineSvc != null -> FallbackTranslationService(cloudChain, offlineSvc)
+            cloudChain != null -> cloudChain
+            else -> offlineSvc
+        }
     }
 
     private fun clean(v: String) = v.filter { it in '!'..'~' }

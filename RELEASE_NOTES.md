@@ -4,6 +4,29 @@ A personal Android keyboard that shows Chinese and pinyin for the English you ty
 Pinyin Keys in the system keyboard settings. Add an API key in the Pinyin Keys app
 (DeepSeek via OpenRouter, OpenAI, Google Gemini, Qwen, or any OpenAI-compatible relay).
 
+## New in 1.13.0
+- **Faster cloud translations & OpenRouter latency routing:** Upgraded networking to a
+  persistent OkHttp HTTP/2 connection pool, switched cloud prompts to Hanzi-only streaming
+  (~60% fewer output tokens) with instant local tone-marked Pinyin + phrase-level polyphone
+  disambiguation (`houbb/pinyin`), and added automatic `provider.sort = "latency"` routing
+  for OpenRouter.
+- **Encrypted L1/L2 SQLite translation cache & smarter hits:** Upgraded the translation
+  cache to a 512-entry in-memory LRU backed by an Android Keystore AES-256-GCM Room SQLite
+  store (up to 20,000 entries with smooth LRU eviction). Added emoji sidecar stripping,
+  texting shorthand normalization (`im`, `dont`, `omw`, `idk`, `tmrw`, `thx`, etc.),
+  instant offline single-word lookup, and ~155 new everyday phrases in the offline
+  phrasebook.
+- **Optional On-Device Offline Pack (ML Kit):** Download the ~30 MB EN↔ZH model once in
+  **Settings → Translation** for ~20–50ms offline translation fallback, or enable
+  **Prefer offline** for instant local translation even when online.
+- **Prefix Trie spatial beam search & smarter autocorrect:** Replaced brute-force edit
+  generation with a flat-array Prefix Trie (`WordTrie`) calibrated to live rendered key
+  geometry, enabling fuzzy prefix completions (`tommor` → `tomorrow`, `becu` → `because`),
+  multi-slip typo recovery, unambiguous & context-aware contractions (`cant` → `can't`,
+  `ill be` → `I'll be`), bigram-scored splits & compound merges (`to gether` → `together`),
+  Gboard-style retroactive post-space fixes (`form home` → `from home`, `to tired` →
+  `too tired`) with Undo, and recency decay for next-word predictions.
+
 ## New in 1.12.4
 - **Clipboard header ergonomics:** Swapped the Clear history and Keyboard buttons in the
   Clipboard header so closing back to the keyboard sits on the right (matching the

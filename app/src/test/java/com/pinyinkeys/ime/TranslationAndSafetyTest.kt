@@ -4,6 +4,7 @@ import android.text.InputType
 import com.pinyinkeys.ime.translate.Explained
 import com.pinyinkeys.ime.translate.FallbackTranslationService
 import com.pinyinkeys.ime.translate.JsonItemScanner
+import com.pinyinkeys.ime.translate.LocalPinyin
 import com.pinyinkeys.ime.translate.OpenAiCompatibleTranslationService
 import com.pinyinkeys.ime.translate.Prompts
 import com.pinyinkeys.ime.translate.ProviderPreset
@@ -83,8 +84,102 @@ class TranslationAndSafetyTest {
         assertEquals("deepseek/deepseek-chat", obj["model"]?.jsonPrimitive?.content)
         assertEquals("none", obj["reasoning_effort"]?.jsonPrimitive?.content)
         assertEquals("true", obj["stream"]?.jsonPrimitive?.content)
+        assertEquals("0.2", obj["temperature"]?.jsonPrimitive?.content)
+        assertEquals("latency", obj["provider"]?.jsonObject?.get("sort")?.jsonPrimitive?.content)
         assertEquals("json_schema", obj["response_format"]?.jsonObject?.get("type")?.jsonPrimitive?.content)
         assertEquals(2, obj["messages"]?.jsonArray?.size)
+    }
+
+    @Test
+    fun hanziOnlyFastRequestOmitsSchemaAndNonOpenRouterOmitsProvider() {
+        val orSvc = OpenAiCompatibleTranslationService(
+            apiKey = "test-key",
+            baseUrl = ProviderPreset.DEEPSEEK_US.defaultBaseUrl,
+            model = ProviderPreset.DEEPSEEK_US.defaultModel,
+        )
+        val raw = orSvc.buildRequestBody(
+            schemaName = "translate_lines",
+            system = Prompts.TRANSLATE_HANZI_SINGLE_SYSTEM,
+            user = "I miss you.",
+            schema = null,
+            maxTokens = 256,
+            stream = true,
+        )
+        val obj = Json.parseToJsonElement(raw).jsonObject
+        assertNull(obj["response_format"])
+        assertEquals("latency", obj["provider"]?.jsonObject?.get("sort")?.jsonPrimitive?.content)
+
+        val oaSvc = OpenAiCompatibleTranslationService(
+            apiKey = "test-key",
+            baseUrl = ProviderPreset.OPENAI.defaultBaseUrl,
+            model = ProviderPreset.OPENAI.defaultModel,
+        )
+        val oaObj = Json.parseToJsonElement(
+            oaSvc.buildRequestBody("translate_lines", Prompts.TRANSLATE_HANZI_SINGLE_SYSTEM, "Hi", null, 256, true),
+        ).jsonObject
+        assertNull(oaObj["provider"])
+    }
+
+    @Test
+    fun parseHanziLinesStripsNumberingAndFences() {
+        val multi = "```\n1. 我想你了。\n2) 你吃饭了吗？\n```"
+        assertEquals(listOf("我想你了。", "你吃饭了吗？"), OpenAiCompatibleTranslationService.parseHanziLines(multi, 2))
+        assertEquals(listOf("早安！"), OpenAiCompatibleTranslationService.parseHanziLines("\"早安！\"", 1))
+    }
+
+    @Test
+    fun localPinyinHandlesToneMarksPolyphonesEmojiAndNumberedSyllables() {
+        val py = LocalPinyin.toToneMarked("我想你了。🥰")
+        assertTrue("Expected wǒ in '$py'", py.contains("wǒ"))
+        assertTrue("Expected emoji preserved in '$py'", py.endsWith("🥰"))
+        assertTrue("Expected period normalized in '$py'", py.contains("."))
+
+        // Polyphone disambiguation: 银行 (yín háng) vs 步行 (bù xíng).
+        val bank = LocalPinyin.toToneMarked("银行")
+        val walk = LocalPinyin.toToneMarked("步行")
+        assertTrue("Expected háng in '$bank'", bank.contains("háng"))
+        assertTrue("Expected xíng in '$walk'", walk.contains("xíng"))
+
+        // Numbered syllables for Practice mode.
+        val syls = LocalPinyin.toNumberedSyllables("我想你了。")
+        assertEquals(4, syls.size)
+        assertEquals("wo3", syls[0])
+        assertEquals("ni3", syls[2])
+    }
+
+    @Test
+    fun translatorSmartNormalizationEmojiSidecarAndSingleWordOfflineHit() {
+        assertEquals("i'm hungry", Translator.normalize("im hungry!!!"))
+        assertEquals("are you free tomorrow", Translator.normalize("r u free tmrw?"))
+        assertEquals("on my way", Translator.normalize("omw"))
+
+        val expected = Sentence("I miss you.", "我想你了。", "wǒ xiǎng nǐ le.")
+        var cloudCalled = false
+        val dummyContext = android.content.ContextWrapper(null)
+        val translator = Translator(
+            context = dummyContext,
+            serviceProvider = {
+                cloudCalled = true
+                throw TranslationException("Should not call cloud")
+            },
+            tone = Tone.Casual,
+            cacheLookup = { _, _ -> null },
+            cacheStore = { _, _, _ -> },
+            phrasebookLookup = { line -> if (Translator.normalize(line) == "i miss you") expected else null },
+            wordLookup = { w -> if (w.equals("coffee", ignoreCase = true)) "咖啡" to "kā fēi" else null },
+        )
+
+        val emojiResult = translator.translate("I miss you! 🥰")
+        assertFalse(cloudCalled)
+        assertEquals(1, emojiResult.size)
+        assertTrue(emojiResult[0].hanzi.contains("我想你了"))
+        assertTrue(emojiResult[0].hanzi.endsWith("🥰"))
+        assertTrue(emojiResult[0].pinyin.endsWith("🥰"))
+
+        val wordResult = translator.translate("coffee")
+        assertFalse(cloudCalled)
+        assertEquals("咖啡", wordResult[0].hanzi)
+        assertEquals("kā fēi", wordResult[0].pinyin)
     }
 
     @Test

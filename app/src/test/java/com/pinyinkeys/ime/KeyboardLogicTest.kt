@@ -170,4 +170,79 @@ class KeyboardLogicTest {
         assertEquals(0, TextUtil.editDistance("same", "same"))
         assertEquals(3, TextUtil.editDistance("", "abc"))
     }
+
+    @Test fun unambiguousContractionsFixEvenWhenHomographExists() {
+        assertEquals("can't", english.autocorrect("cant"))
+        assertEquals("won't", english.autocorrect("wont"))
+        assertEquals("don't", english.autocorrect("dont"))
+        assertEquals("you're", english.autocorrect("youre"))
+        assertEquals("that's", english.autocorrect("thats"))
+        assertEquals("Can't", english.autocorrect("Cant"))
+    }
+
+    @Test fun compoundMergesAndBigramSplits() {
+        assertEquals("together", english.compoundMerge("to", "gether"))
+        assertEquals("Together", english.compoundMerge("To", "gether"))
+        assertEquals("because", english.compoundMerge("be", "cause"))
+        assertEquals("something", english.compoundMerge("some", "thing"))
+        assertNull(english.compoundMerge("good", "morning"))
+
+        val lm = loadNgramModel()
+        val bi: (String, String) -> Double = { l, r -> lm.contextBoost(r, listOf(l)) }
+        assertEquals("a lot", english.autocorrect("alot", bigramScore = bi))
+        assertEquals("of the", english.autocorrect("ofthe", bigramScore = bi))
+    }
+
+    @Test fun retroactivePostSpaceContextCorrection() {
+        val lm = loadNgramModel()
+        val nextBoost: (String, List<String>) -> Double = { w, before -> lm.contextBoost(w, before) }
+
+        val formAnalysis = english.analyze("form", lm = { lm.contextBoost(it, listOf("letter")) })
+        assertEquals(
+            "from",
+            english.retroactiveFix("form", formAnalysis.hypotheses, listOf("letter"), "home", nextBoost),
+        )
+
+        val illAnalysis = english.analyze("ill")
+        assertEquals(
+            "I'll",
+            english.retroactiveFix("ill", illAnalysis.hypotheses, emptyList(), "be", nextBoost),
+        )
+
+        val toAnalysis = english.analyze("to", lm = { lm.contextBoost(it, listOf("am")) })
+        assertEquals(
+            "too",
+            english.retroactiveFix("to", toAnalysis.hypotheses, listOf("am"), "tired", nextBoost),
+        )
+
+        // Normal valid phrasing must stay untouched.
+        val goodAnalysis = english.analyze("good")
+        assertNull(english.retroactiveFix("good", goodAnalysis.hypotheses, emptyList(), "morning", nextBoost))
+    }
+
+    @Test fun fuzzyPrefixCompletionAndMultiSlipBeamSearch() {
+        // Typo inside an unfinished prefix still suggests the right full completion!
+        assertTrue(
+            "Expected 'tomorrow' for 'tommor', got ${english.suggest("tommor", 3)}",
+            english.suggest("tommor", 3).any { it.equals("tomorrow", ignoreCase = true) },
+        )
+        assertTrue(
+            "Expected 'because' for 'becu', got ${english.suggest("becu", 3)}",
+            english.suggest("becu", 3).any { it.equals("because", ignoreCase = true) },
+        )
+        // Multi-slip neighboring keys recover cleanly via the Prefix Trie beam search.
+        assertEquals("something", english.autocorrect("domerhinf"))
+        assertEquals("because", english.autocorrect("becuase"))
+    }
+
+    @Test fun measuredKeyGeometryUpdatesCleanly() {
+        english.updateKeyGeometry(keys)
+        assertEquals("the", english.autocorrect("teh"))
+        assertEquals("hello", english.autocorrect("h3llo"))
+    }
+
+    private fun loadNgramModel(): NgramModel {
+        val bytes = File("src/main/assets/en_lm.bin").readBytes()
+        return requireNotNull(NgramModel.fromBuffer(java.nio.ByteBuffer.wrap(bytes)))
+    }
 }

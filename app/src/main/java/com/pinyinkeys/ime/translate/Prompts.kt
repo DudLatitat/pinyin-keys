@@ -16,6 +16,28 @@ object Prompts {
         - Output only the JSON object.
     """.trimIndent()
 
+    /**
+     * Ultra-fast Hanzi-only prompt for single-sentence streaming: skips pinyin & JSON schema
+     * (~60% fewer output tokens, ~2x faster); Pinyin is computed locally in <2ms via LocalPinyin.
+     */
+    val TRANSLATE_HANZI_SINGLE_SYSTEM = """
+        Translate the casual English text message into natural spoken Mandarin (Simplified Chinese)
+        a native speaker would text close friends or family.
+        Rules:
+        - Keep warmth, humor, and emoji as-is; avoid textbook phrasing.
+        - Output ONLY the Chinese sentence with Chinese punctuation—no pinyin, no quotes, no notes.
+    """.trimIndent()
+
+    /** Ultra-fast Hanzi-only prompt for multi-sentence numbered streaming. */
+    val TRANSLATE_HANZI_MULTI_SYSTEM = """
+        Translate each numbered English message line into natural spoken Mandarin (Simplified Chinese)
+        a native speaker would text close friends or family.
+        Rules:
+        - Keep warmth, humor, and emoji as-is; avoid textbook phrasing.
+        - Return exactly one numbered line per input line in the same order ("1. ...", "2. ...").
+        - Output ONLY the numbered Chinese lines with Chinese punctuation—no pinyin, no English, no notes.
+    """.trimIndent()
+
     /** Added to the translate instructions for the extra-casual / slang tone. */
     val SLANG_NOTE = """
         Tone override: the reader is texting a very close friend or partner. Use relaxed

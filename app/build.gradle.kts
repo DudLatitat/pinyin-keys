@@ -18,7 +18,7 @@ android {
         targetSdk = 35
         // versionCode must go up for every install-over-update: CI uses its run number.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 2
-        versionName = "1.12.4"
+        versionName = "1.13.0"
     }
 
     // Release signing. The keystore and passwords come from GitHub Actions secrets via
@@ -38,6 +38,8 @@ android {
 
     buildTypes {
         release {
+            // Modern phones are 64-bit ARM; excluding 32-bit/x86 JNI slices keeps the release APK lean.
+            ndk { abiFilters += listOf("arm64-v8a") }
             if (ksPath != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -74,6 +76,12 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // JSON parsing for the translation API (official Kotlin library, no tracking).
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    // HTTP/2 connection pooling & keep-alive for low-latency cloud translation (Apache 2.0).
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Local Chinese -> tone-marked Pinyin with phrase-level polyphone disambiguation (Apache 2.0).
+    implementation("com.github.houbb:pinyin:0.4.0")
+    // Optional on-device EN <-> ZH translation (~35 MB model downloaded on demand, 20–50ms offline).
+    implementation("com.google.mlkit:translate:17.0.3")
     // Background work (network calls) without freezing the keyboard.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // EncryptedSharedPreferences: stores the API key encrypted with the Android Keystore.
