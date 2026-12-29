@@ -297,4 +297,64 @@ class TranslationAndSafetyTest {
         assertTrue(dt!!.datetime)
         assertFalse(dt.phone)
     }
+
+    @Test
+    fun stripUnrequestedEmojiBlocksHallucinatedEmojiButPreservesOriginal() {
+        // Plain input -> any model-added emoji must be stripped.
+        assertEquals("好想你啊", Translator.stripUnrequestedEmoji("好想你啊😊", "I miss you so much"))
+        assertEquals("太好了！", Translator.stripUnrequestedEmoji("太好了！ 🎉✨", "Awesome!"))
+        // Original interior emoji stays, newly invented emoji is stripped.
+        assertEquals("我 ❤️ 披萨", Translator.stripUnrequestedEmoji("我 ❤️ 披萨🍕", "I ❤️ pizza"))
+    }
+
+    @Test
+    fun translatorStripsHallucinatedEmojiEndToEndAndKeepsSourceEmoji() {
+        val dummyContext = android.content.ContextWrapper(null)
+        val hallucinatingSvc = object : TranslationService {
+            override fun translateLines(lines: List<String>, tone: Tone, onLine: (Int, Sentence) -> Unit): List<Sentence> {
+                val s = Sentence(lines[0], "好想你啊😊", "hǎo xiǎng nǐ a 😊")
+                onLine(0, s)
+                return listOf(s)
+            }
+            override fun explainChinese(message: String) = throw UnsupportedOperationException()
+            override fun details(sentence: Sentence) = throw UnsupportedOperationException()
+            override fun explain(sentence: Sentence, details: SentenceDetails) = throw UnsupportedOperationException()
+        }
+        val t = Translator(
+            context = dummyContext,
+            serviceProvider = { hallucinatingSvc },
+            tone = Tone.Slang,
+            cacheLookup = { _, _ -> null },
+            cacheStore = { _, _, _ -> },
+            phrasebookLookup = { null },
+            wordLookup = { null },
+        )
+        // Plain input -> hallucinated 😊 removed.
+        val plain = t.translate("I miss you so much")
+        assertEquals("好想你啊", plain[0].hanzi)
+        assertFalse(plain[0].pinyin.contains("😊"))
+
+        // Input with 🥰 -> hallucinated 😊 removed, original 🥰 re-attached.
+        val withEmoji = t.translate("I miss you so much 🥰")
+        assertEquals("好想你啊 🥰", withEmoji[0].hanzi)
+        assertTrue(withEmoji[0].pinyin.endsWith("🥰"))
+        assertFalse(withEmoji[0].hanzi.contains("😊"))
+    }
+
+    @Test
+    fun fastBreakdownPipeLinesAndBundledWhyParseCleanly() {
+        val chunk = OpenAiCompatibleTranslationService.parseChunkLine("好想|really miss|Verb")
+        assertNotNull(chunk)
+        assertEquals("好想", chunk!!.hanzi)
+        assertEquals("hǎo xiǎng", chunk.pinyin)
+        assertEquals("really miss", chunk.meaning)
+        assertEquals("Verb", chunk.role)
+
+        // Header or punctuation lines are ignored.
+        assertEquals(null, OpenAiCompatibleTranslationService.parseChunkLine("hanzi|meaning|role"))
+        assertEquals(null, OpenAiCompatibleTranslationService.parseChunkLine("，|comma|Punctuation"))
+
+        val why = OpenAiCompatibleTranslationService.extractWhyLine("WHY: Put 啊 at the end to soften the tone.")
+        assertEquals("Put 啊 at the end to soften the tone.", why)
+    }
 }

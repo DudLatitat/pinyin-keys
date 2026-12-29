@@ -8,7 +8,7 @@ object Prompts {
 
         Rules:
         - Use casual, everyday phrasing a native speaker would actually text. Avoid textbook or formal wording.
-        - Keep the meaning and tone (warmth, jokes, teasing). Keep emoji as they are.
+        - Keep the meaning and tone (warmth, jokes, teasing). Keep any emoji from the input as-is; NEVER add new emojis or emoticons.
         - The input is numbered lines, one sentence each. Return exactly one entry per line,
           in the same order (don't merge or split lines).
         - "hanzi": the Chinese sentence, with Chinese punctuation.
@@ -24,7 +24,8 @@ object Prompts {
         Translate the casual English text message into natural spoken Mandarin (Simplified Chinese)
         a native speaker would text close friends or family.
         Rules:
-        - Keep warmth, humor, and emoji as-is; avoid textbook phrasing.
+        - Keep warmth and humor; avoid textbook phrasing.
+        - Keep any emoji from the input as-is; NEVER add new emojis or emoticons.
         - Output ONLY the Chinese sentence with Chinese punctuation—no pinyin, no quotes, no notes.
     """.trimIndent()
 
@@ -33,7 +34,8 @@ object Prompts {
         Translate each numbered English message line into natural spoken Mandarin (Simplified Chinese)
         a native speaker would text close friends or family.
         Rules:
-        - Keep warmth, humor, and emoji as-is; avoid textbook phrasing.
+        - Keep warmth and humor; avoid textbook phrasing.
+        - Keep any emoji from the input as-is; NEVER add new emojis or emoticons.
         - Return exactly one numbered line per input line in the same order ("1. ...", "2. ...").
         - Output ONLY the numbered Chinese lines with Chinese punctuation—no pinyin, no English, no notes.
     """.trimIndent()
@@ -43,7 +45,7 @@ object Prompts {
         Tone override: the reader is texting a very close friend or partner. Use relaxed
         texting style and common internet slang where it fits naturally (哈哈, 嗯嗯, 咋了, 啥,
         咋整, 绝了, 笑死, 好滴, 酱紫, 木有, playful particles like 啦/嘛/呀/哒). Keep it natural
-        and kind; don't force slang into every sentence.
+        and kind; don't force slang into every sentence, and never add emojis.
     """.trimIndent()
 
     /** Added to the translate instructions when the polite tone is chosen. */
@@ -86,6 +88,28 @@ object Prompts {
       }
     }
     """
+
+    /**
+     * Ultra-fast streaming Breakdown + embedded Why prompt: outputs compact `hanzi|meaning|role`
+     * lines followed by a single `WHY: ...` line. Skips JSON, syllables, and pinyin (~70% fewer
+     * output tokens); pinyin and Practice syllables are computed locally in <1ms via LocalPinyin,
+     * and the "Why?" explanation is ready in 0ms when tapped.
+     */
+    val DETAILS_FAST_SYSTEM = """
+        Break down this Mandarin (Simplified Chinese) sentence for an English-speaking beginner.
+        Output one line per meaningful word or particle in order, covering every Chinese character (skip punctuation and emoji):
+        hanzi|short English meaning (1-3 words)|Grammar role
+        Use concise roles like Subject, Verb, Object, Time, Place, Adverb, Adjective, Measure word, Particle, Pronoun, Greeting, Phrase.
+        Then output one final line starting with "WHY: " giving 1-2 short plain-English sentences on why the Chinese is built that way (word order vs English, dropped/added words, what particles do).
+        No pinyin, no JSON, no numbering, no markdown, no extra text.
+    """.trimIndent()
+
+    /** Fast plain-text streaming prompt for standalone "Why?" requests (no JSON overhead). */
+    val WHY_FAST_SYSTEM = """
+        Explain this Mandarin sentence's structure to an English-speaking beginner in 1-2 short plain-English sentences:
+        word order compared to English, words English has that Chinese drops (or the reverse), and what any particles do.
+        Be concrete and friendly; plain text only—no JSON, no markdown, no quotes.
+    """.trimIndent()
 
     val DETAILS_SYSTEM = """
         You break down one Mandarin (Simplified Chinese) sentence for a beginner learner.

@@ -1,6 +1,7 @@
 package com.pinyinkeys.ime.translate
 
 import android.util.Log
+import com.pinyinkeys.ime.Translator
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -54,6 +55,26 @@ class OpenAiCompatibleTranslationService(
         runCatching { activeCall?.cancel() }
     }
 
+    override fun warmUp() {
+        // Lightweight HEAD request to pre-warm DNS + TLS 1.3 + HTTP/2 in sharedHttpClient
+        // with zero message text and ~0 bytes of response body (owner's decision in CLAUDE.md).
+        runCatching {
+            val normalizedBase = baseUrl.trimEnd('/')
+            val url = URL("$normalizedBase/models")
+            if (url.protocol != "https") return
+            val req = Request.Builder()
+                .url(url.toString())
+                .head()
+                .header("Authorization", "Bearer $apiKey")
+                .build()
+            val fastClient = sharedHttpClient.newBuilder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .build()
+            fastClient.newCall(req).execute().close()
+        }
+    }
+
     override fun explainChinese(message: String): Explained {
         val raw = callJson("explain_chinese", Prompts.EXPLAIN_SYSTEM, message, Prompts.EXPLAIN_SCHEMA, 4000, Explained.serializer())
         // Backfill pinyin locally if a provider ever omits it.
@@ -97,7 +118,7 @@ class OpenAiCompatibleTranslationService(
                 var lastEmitLen = 0
                 requestStream(body) { chunk ->
                     acc.append(chunk)
-                    val cur = cleanHanziLine(acc.toString())
+                    val cur = Translator.stripUnrequestedEmoji(cleanHanziLine(acc.toString()), lines[0])
                     // Stream live Hanzi + local Pinyin updates right onto the card!
                     if (cur.isNotEmpty() && cur.length - lastEmitLen >= 2) {
                         lastEmitLen = cur.length
@@ -115,11 +136,13 @@ class OpenAiCompatibleTranslationService(
                         if (nl < 0) break
                         val rawLine = lineBuf.substring(0, nl)
                         lineBuf.delete(0, nl + 1)
-                        val hanzi = cleanHanziLine(rawLine)
-                        if (hanzi.isNotEmpty() && emittedCount < lines.size) {
-                            emittedAny = true
-                            val idx = emittedCount++
-                            onLine(idx, Sentence(lines[idx], hanzi, LocalPinyin.toToneMarked(hanzi)))
+                        if (emittedCount < lines.size) {
+                            val hanzi = Translator.stripUnrequestedEmoji(cleanHanziLine(rawLine), lines[emittedCount])
+                            if (hanzi.isNotEmpty()) {
+                                emittedAny = true
+                                val idx = emittedCount++
+                                onLine(idx, Sentence(lines[idx], hanzi, LocalPinyin.toToneMarked(hanzi)))
+                            }
                         }
                     }
                 }
@@ -131,18 +154,121 @@ class OpenAiCompatibleTranslationService(
             throw TranslationException("Couldn't translate. Try again.")
         }
         return lines.mapIndexed { i, en ->
-            val hanzi = parsed[i]
+            val hanzi = Translator.stripUnrequestedEmoji(parsed[i], en)
             val sentence = Sentence(en, hanzi, LocalPinyin.toToneMarked(hanzi))
             onLine(i, sentence)
             sentence
         }
     }
 
-    override fun details(sentence: Sentence): SentenceDetails =
-        callJson("sentence_details", Prompts.DETAILS_SYSTEM, Prompts.sentenceInput(sentence), Prompts.DETAILS_SCHEMA, 4000, SentenceDetails.serializer())
+    override fun details(sentence: Sentence): SentenceDetails = detailsStreaming(sentence) {}
+
+    override fun detailsStreaming(
+        sentence: Sentence,
+        onPartial: (SentenceDetails) -> Unit,
+    ): SentenceDetails {
+        val syllables = LocalPinyin.toNumberedSyllables(sentence.hanzi)
+        val user = "English: ${sentence.en}\nChinese: ${sentence.hanzi}"
+        val body = buildRequestBody(
+            schemaName = "sentence_details",
+            system = Prompts.DETAILS_FAST_SYSTEM,
+            user = user,
+            schema = null,
+            maxTokens = 450,
+            stream = true,
+        )
+        val chunks = ArrayList<Chunk>()
+        var whyText: String? = null
+        var emittedAny = false
+
+        fun consumeLine(rawLine: String) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("```")) return
+            val why = extractWhyLine(line)
+            if (why != null) {
+                whyText = if (whyText.isNullOrEmpty()) why else "$whyText $why"
+                return
+            }
+            val chunk = parseChunkLine(line) ?: return
+            chunks += chunk
+            emittedAny = true
+            onPartial(SentenceDetails(syllables = syllables, chunks = chunks.toList(), why = whyText))
+        }
+
+        executeWithRetry(canRetry = { !emittedAny }) {
+            val lineBuf = StringBuilder()
+            requestStream(body) { piece ->
+                lineBuf.append(piece)
+                while (true) {
+                    val nl = lineBuf.indexOf('\n')
+                    if (nl < 0) break
+                    val oneLine = lineBuf.substring(0, nl)
+                    lineBuf.delete(0, nl + 1)
+                    consumeLine(oneLine)
+                }
+            }
+            if (lineBuf.isNotEmpty()) consumeLine(lineBuf.toString())
+        }
+
+        if (chunks.isEmpty()) {
+            // Fallback for any custom provider that ignored the pipe format.
+            return callJson(
+                "sentence_details",
+                Prompts.DETAILS_SYSTEM,
+                Prompts.sentenceInput(sentence),
+                Prompts.DETAILS_SCHEMA,
+                2000,
+                SentenceDetails.serializer(),
+            )
+        }
+        val finalDetails = SentenceDetails(
+            syllables = syllables,
+            chunks = chunks.toList(),
+            why = whyText?.trim()?.takeIf { it.isNotEmpty() },
+        )
+        onPartial(finalDetails)
+        return finalDetails
+    }
 
     override fun explain(sentence: Sentence, details: SentenceDetails): String =
-        callJson("explain_why", Prompts.WHY_SYSTEM, Prompts.whyInput(sentence, details), Prompts.WHY_SCHEMA, 2000, WhyResult.serializer()).why
+        explainStreaming(sentence, details) {}
+
+    override fun explainStreaming(
+        sentence: Sentence,
+        details: SentenceDetails,
+        onPartial: (String) -> Unit,
+    ): String {
+        details.why?.trim()?.takeIf { it.isNotEmpty() }?.let { cachedWhy ->
+            onPartial(cachedWhy)
+            return cachedWhy
+        }
+        val body = buildRequestBody(
+            schemaName = "explain_why",
+            system = Prompts.WHY_FAST_SYSTEM,
+            user = Prompts.whyInput(sentence, details),
+            schema = null,
+            maxTokens = 220,
+            stream = true,
+        )
+        var emittedAny = false
+        val raw = executeWithRetry(canRetry = { !emittedAny }) {
+            val acc = StringBuilder()
+            var lastEmitLen = 0
+            requestStream(body) { piece ->
+                acc.append(piece)
+                val cur = stripCodeFences(acc.toString()).trim()
+                if (cur.isNotEmpty() && cur.length - lastEmitLen >= 8) {
+                    lastEmitLen = cur.length
+                    emittedAny = true
+                    onPartial(cur)
+                }
+            }
+        }
+        val finalWhy = cleanWhyOutput(raw)
+        if (finalWhy.isEmpty()) throw TranslationException("Couldn't load explanation. Try again.")
+        onPartial(finalWhy)
+        return finalWhy
+    }
 
     private fun <T> callJson(
         schemaName: String,
@@ -438,6 +564,42 @@ class OpenAiCompatibleTranslationService(
             val body = if (firstNl >= 0) trimmed.substring(firstNl + 1) else trimmed.removePrefix("```")
             return body.trimEnd().removeSuffix("```").trim()
         }
+
+        /** Parses a `hanzi|meaning|role` breakdown line and computes pinyin locally via [LocalPinyin]. */
+        internal fun parseChunkLine(rawLine: String): Chunk? {
+            val cleaned = rawLine.trim().replace(LINE_PREFIX, "").trim().trim('|').trim()
+            val parts = cleaned.split('|').map { it.trim() }
+            if (parts.size < 2) return null
+            val hanzi = parts[0]
+            if (hanzi.isEmpty() || hanzi.equals("hanzi", ignoreCase = true)) return null
+            // Skip punctuation-only rows; keep anything containing Han characters.
+            if (hanzi.none { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }) return null
+            val meaning = parts[1].trim('"')
+            val role = parts.getOrNull(2)?.trim('"')?.ifBlank { "Word" } ?: "Word"
+            return Chunk(
+                hanzi = hanzi,
+                pinyin = LocalPinyin.toToneMarked(hanzi),
+                role = role,
+                meaning = meaning,
+            )
+        }
+
+        internal fun extractWhyLine(rawLine: String): String? {
+            val trimmed = rawLine.trim()
+            if (trimmed.length < 4) return null
+            val prefix = trimmed.substring(0, 4)
+            if (!prefix.equals("WHY:", ignoreCase = true)) return null
+            return trimmed.substring(4).trim().trim('"')
+        }
+
+        internal fun cleanWhyOutput(raw: String): String {
+            var s = stripCodeFences(raw).trim()
+            if (s.startsWith("WHY:", ignoreCase = true)) s = s.substring(4).trim()
+            if (s.length >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
+                s = s.substring(1, s.length - 1).trim()
+            }
+            return s
+        }
     }
 }
 
@@ -454,6 +616,10 @@ class FallbackTranslationService(
     override fun cancelActive() {
         primary.cancelActive()
         fallback.cancelActive()
+    }
+
+    override fun warmUp() {
+        primary.warmUp()
     }
 
     override fun translateLines(
@@ -475,7 +641,41 @@ class FallbackTranslationService(
 
     override fun explainChinese(message: String): Explained = withFallback { it.explainChinese(message) }
     override fun details(sentence: Sentence): SentenceDetails = withFallback { it.details(sentence) }
+
+    override fun detailsStreaming(
+        sentence: Sentence,
+        onPartial: (SentenceDetails) -> Unit,
+    ): SentenceDetails {
+        var emitted = false
+        return try {
+            primary.detailsStreaming(sentence) { partial ->
+                emitted = true
+                onPartial(partial)
+            }
+        } catch (e: TranslationException) {
+            if (emitted || isAuthError(e)) throw e
+            fallback.detailsStreaming(sentence, onPartial)
+        }
+    }
+
     override fun explain(sentence: Sentence, details: SentenceDetails): String = withFallback { it.explain(sentence, details) }
+
+    override fun explainStreaming(
+        sentence: Sentence,
+        details: SentenceDetails,
+        onPartial: (String) -> Unit,
+    ): String {
+        var emitted = false
+        return try {
+            primary.explainStreaming(sentence, details) { partial ->
+                emitted = true
+                onPartial(partial)
+            }
+        } catch (e: TranslationException) {
+            if (emitted || isAuthError(e)) throw e
+            fallback.explainStreaming(sentence, details, onPartial)
+        }
+    }
 
     private inline fun <T> withFallback(block: (TranslationService) -> T): T = try {
         block(primary)

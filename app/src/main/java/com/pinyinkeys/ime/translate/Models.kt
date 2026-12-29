@@ -28,6 +28,8 @@ data class SentenceDetails(
     /** One per character, number-tone form ("wo3"). Drives Practice mode later. */
     val syllables: List<String>,
     val chunks: List<Chunk>,
+    /** Optional pre-fetched "Why?" explanation bundled with the breakdown stream. */
+    val why: String? = null,
 )
 
 /** What the model returns per numbered input line (the English is already known). */

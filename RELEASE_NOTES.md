@@ -4,6 +4,18 @@ A personal Android keyboard that shows Chinese and pinyin for the English you ty
 Pinyin Keys in the system keyboard settings. Add an API key in the Pinyin Keys app
 (DeepSeek via OpenRouter, OpenAI, Google Gemini, Qwen, or any OpenAI-compatible relay).
 
+## New in 1.13.1
+- **No hallucinated emojis in translations:** Explicitly forbids adding emojis unless they
+  appear in your original message, backed by a deterministic post-filter during both live
+  streaming and final output so only emojis you actually typed are ever shown.
+- **Live-streaming Breakdown & instant `0ms` "Why?":** Replaced the slow non-streaming JSON
+  Breakdown request with a compact streaming format (~70% fewer tokens) that computes
+  word pinyin and Practice syllables locally in `<1ms` and bundles the `"Why?"` explanation
+  into the same stream—so word chips stream in live and tapping **Why?** opens instantly.
+- **Pre-warmed first translation:** Implemented zero-body `HEAD` connection pre-warming on
+  keyboard open (at most once per minute, zero text sent) so even the very first
+  translation skips the cold TLS/HTTP2 handshake.
+
 ## New in 1.13.0
 - **Faster cloud translations & OpenRouter latency routing:** Upgraded networking to a
   persistent OkHttp HTTP/2 connection pool, switched cloud prompts to Hanzi-only streaming

@@ -34,6 +34,23 @@ interface TranslationService {
     /** Structure chips and per-character syllables for one sentence. Blocking. */
     fun details(sentence: Sentence): SentenceDetails
 
+    /**
+     * Streaming variant of [details]: invokes [onPartial] as word chips arrive so the Breakdown
+     * card populates live. Defaults to the blocking [details] call for offline/test services.
+     */
+    fun detailsStreaming(sentence: Sentence, onPartial: (SentenceDetails) -> Unit): SentenceDetails =
+        details(sentence)
+
     /** 1–2 plain-English sentences on why [sentence] is structured that way. Blocking. */
     fun explain(sentence: Sentence, details: SentenceDetails): String
+
+    /**
+     * Streaming variant of [explain]: invokes [onPartial] as text arrives so the "Why?" answer
+     * renders live instead of waiting for the full response.
+     */
+    fun explainStreaming(
+        sentence: Sentence,
+        details: SentenceDetails,
+        onPartial: (String) -> Unit,
+    ): String = explain(sentence, details)
 }

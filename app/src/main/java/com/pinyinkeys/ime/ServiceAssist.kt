@@ -114,7 +114,7 @@ internal fun PinyinKeysService.translateField() {
     }
 }
 
-/** Card opened: load its breakdown (saved copy first, otherwise the API, once). */
+/** Card opened: load its breakdown (cached copy first, otherwise live-streamed with bundled Why). */
 internal fun PinyinKeysService.loadDetails(sentence: Sentence) {
     if (sensitiveField.value) return
     val current = detailsStates[sentence]
@@ -125,23 +125,40 @@ internal fun PinyinKeysService.loadDetails(sentence: Sentence) {
         val loaded = onDemand("Couldn't load breakdown. Try again.") { cache, service ->
             // Breakdowns saved before word meanings existed are fetched again once.
             cache.getDetails(sentence)?.takeIf { d -> d.chunks.all { it.meaning.isNotEmpty() } }
-                ?: service().details(sentence).also { cache.putDetails(sentence, it) }
+                ?: service().detailsStreaming(sentence) { partial ->
+                    mainHandler.post {
+                        if (fieldId.value == myFieldId) detailsStates[sentence] = Load.Loaded(partial)
+                    }
+                }.also { full ->
+                    cache.putDetails(sentence, full)
+                    full.why?.takeIf { it.isNotBlank() }?.let { cache.putWhy(sentence, it) }
+                }
         }
         if (fieldId.value == myFieldId) detailsStates[sentence] = loaded
     })
 }
 
-/** "Why?" tapped: saved answer if there is one, otherwise ask the API once. */
+/** "Why?" tapped: instant if already bundled with breakdown or cached, otherwise live-streamed. */
 internal fun PinyinKeysService.explain(sentence: Sentence) {
     if (sensitiveField.value) return
     val details = (detailsStates[sentence] as? Load.Loaded)?.value ?: return
     val current = whyStates[sentence]
     if (current is Load.Loading || current is Load.Loaded) return
+    // 0ms instant open if the Breakdown stream already pre-fetched the "Why?" answer!
+    details.why?.trim()?.takeIf { it.isNotEmpty() }?.let { preloaded ->
+        whyStates[sentence] = Load.Loaded(preloaded)
+        return
+    }
     whyStates[sentence] = Load.Loading
     val myFieldId = fieldId.value
     trackOnDemandJob(lifecycleScope.launch {
         val loaded = onDemand("Couldn't load explanation. Try again.") { cache, service ->
-            cache.getWhy(sentence) ?: service().explain(sentence, details).also { cache.putWhy(sentence, it) }
+            cache.getWhy(sentence)
+                ?: service().explainStreaming(sentence, details) { partial ->
+                    mainHandler.post {
+                        if (fieldId.value == myFieldId) whyStates[sentence] = Load.Loaded(partial)
+                    }
+                }.also { cache.putWhy(sentence, it) }
         }
         if (fieldId.value == myFieldId) whyStates[sentence] = loaded
     })

@@ -83,17 +83,19 @@ class Translator(
             }
             val fresh = svc.translateLines(missTexts, tone) { j, s ->
                 val origIdx = misses[j]
-                val (lead, _, trail) = edgeParts[origIdx]
-                onSentence(origIdx, reattachEmoji(s.copy(en = lines[origIdx]), lead, trail))
+                val (lead, core, trail) = edgeParts[origIdx]
+                val sanitized = sanitizeEmoji(s, core.ifBlank { lines[origIdx] })
+                onSentence(origIdx, reattachEmoji(sanitized.copy(en = lines[origIdx]), lead, trail))
             }
             fresh.forEachIndexed { j, s ->
                 val origIdx = misses[j]
                 val (lead, core, trail) = edgeParts[origIdx]
                 val coreText = core.ifBlank { lines[origIdx] }
-                val finalSentence = reattachEmoji(s.copy(en = lines[origIdx]), lead, trail)
+                val sanitized = sanitizeEmoji(s, coreText)
+                val finalSentence = reattachEmoji(sanitized.copy(en = lines[origIdx]), lead, trail)
                 out[origIdx] = finalSentence
                 // Cache the core text without edge emoji so future messages with different emoji hit!
-                val toCache = s.copy(en = coreText)
+                val toCache = sanitized.copy(en = coreText)
                 if (cacheStore != null) cacheStore.invoke(coreText, toCache, tone)
                 else cache?.putTranslation(coreText, toCache, tone)
             }
@@ -230,13 +232,75 @@ class Translator(
             return SINGLE_WORD.matches(core)
         }
 
+        /**
+         * Strips any emoji from [translated] that did not appear in [source], preventing LLMs
+         * from inventing smiley faces or hearts on plain text messages.
+         */
+        fun stripUnrequestedEmoji(translated: String, source: String): String {
+            if (translated.isEmpty()) return translated
+            val allowed = HashSet<Int>()
+            var si = 0
+            while (si < source.length) {
+                val cp = Character.codePointAt(source, si)
+                if (isEmojiBase(cp)) allowed += cp
+                si += Character.charCount(cp)
+            }
+            val out = StringBuilder(translated.length)
+            var i = 0
+            var skippingEmojiCluster = false
+            while (i < translated.length) {
+                val cp = Character.codePointAt(translated, i)
+                val len = Character.charCount(cp)
+                when {
+                    isEmojiBase(cp) -> {
+                        if (cp in allowed) {
+                            skippingEmojiCluster = false
+                            out.append(translated, i, i + len)
+                        } else {
+                            skippingEmojiCluster = true
+                        }
+                    }
+                    isEmojiModifier(cp) -> {
+                        if (!skippingEmojiCluster && allowed.isNotEmpty()) {
+                            out.append(translated, i, i + len)
+                        }
+                        // If ZWJ followed a skipped emoji, keep skipping the joined emoji next.
+                    }
+                    else -> {
+                        skippingEmojiCluster = false
+                        out.append(translated, i, i + len)
+                    }
+                }
+                i += len
+            }
+            return out.toString()
+                .replace(Regex(" {2,}"), " ")
+                .replace(Regex("\\s+([.,!?;:。！？，、；：])"), "$1")
+                .trim()
+        }
+
+        private fun sanitizeEmoji(s: Sentence, source: String): Sentence {
+            val cleanHanzi = stripUnrequestedEmoji(s.hanzi, source)
+            val cleanPinyin = stripUnrequestedEmoji(s.pinyin, source)
+            return if (cleanHanzi == s.hanzi && cleanPinyin == s.pinyin) s
+            else s.copy(hanzi = cleanHanzi, pinyin = cleanPinyin)
+        }
+
+        private fun isEmojiBase(cp: Int): Boolean =
+            cp in 0x1F000..0x1FAFF ||
+                cp in 0x2600..0x27BF ||
+                cp in 0x231A..0x231B ||
+                cp in 0x23E9..0x23F3 ||
+                cp in 0x23F8..0x23FA ||
+                cp == 0x2B50 ||
+                cp == 0x2B55
+
+        private fun isEmojiModifier(cp: Int): Boolean =
+            cp == 0x200D || cp == 0xFE0F || cp == 0xFE0E || cp == 0x20E3 || cp in 0x1F3FB..0x1F3FF
+
         private fun isEdgeEmojiOrSpace(cp: Int): Boolean {
             if (Character.isWhitespace(cp)) return true
-            if (cp == 0x200D || cp == 0xFE0F || cp == 0xFE0E || cp == 0x20E3) return true
-            if (cp in 0x1F3FB..0x1F3FF) return true // skin-tone modifiers
-            if (cp in 0x1F000..0x1FAFF) return true // pictographs, emoticons, transport, flags, supplemental
-            if (cp in 0x2600..0x27BF) return true   // misc symbols & dingbats (❤️, ✨, ☀️)
-            return false
+            return isEmojiBase(cp) || isEmojiModifier(cp)
         }
     }
 }
