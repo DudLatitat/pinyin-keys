@@ -1,6 +1,7 @@
 package com.pinyinkeys.ime
 
 import android.text.InputType
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,8 +10,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,26 +51,38 @@ fun NumberPad(
     onBackspace: () -> Unit,
     onEnter: () -> Unit,
 ) {
-    val gap = 0.dp  // keys include their own gaps (see KEY_GAP_V)
+    val gap = 0.dp // keys include their own gaps (see KEY_GAP_V)
     val rowHeight = PANEL_HEIGHT / 4 - KEY_GAP_V
     // Bottom-left/right slots depend on what the field accepts.
     val bottomLeft = when { kind.phone -> "*"; kind.datetime -> "/"; kind.signed -> "-"; else -> null }
     val bottomRight = when { kind.phone -> "#"; kind.datetime -> "-"; kind.decimal -> ","; else -> null }
     val rightOfNine = when { kind.phone -> "+"; kind.datetime -> ":"; kind.decimal -> "."; else -> null }
-    val kb = LocalKb.current
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(gap)) {
         PadRow(gap) {
             Key("1", height = rowHeight) { onText("1") }
             Key("2", height = rowHeight) { onText("2") }
             Key("3", height = rowHeight) { onText("3") }
-            Key("⌫", height = rowHeight, function = true, repeat = true, onClick = onBackspace)
+            Key(
+                "⌫",
+                height = rowHeight,
+                function = true,
+                repeat = true,
+                icon = Icons.AutoMirrored.Outlined.Backspace,
+                onClick = onBackspace,
+            )
         }
         PadRow(gap) {
             Key("4", height = rowHeight) { onText("4") }
             Key("5", height = rowHeight) { onText("5") }
             Key("6", height = rowHeight) { onText("6") }
-            Key(enterLabel ?: "⏎", height = rowHeight, function = true,
-                labelColor = if (enterLabel != null) kb.accent else null, onClick = onEnter)
+            Key(
+                enterLabel ?: "⏎",
+                height = rowHeight,
+                function = true,
+                accentFill = true,
+                icon = enterIconFor(enterLabel),
+                onClick = onEnter,
+            )
         }
         PadRow(gap) {
             Key("7", height = rowHeight) { onText("7") }
@@ -90,7 +104,7 @@ private fun PadRow(gap: androidx.compose.ui.unit.Dp, content: @Composable RowSco
     Row(Modifier.fillMaxWidth(), content = content)
 }
 
-/** A function-coloured key, or an empty dark slot when this field doesn't need it. */
+/** A function-coloured key, or an empty muted slot when this field doesn't need it. */
 @Composable
 private fun RowScope.SlotKey(
     text: String?,
@@ -100,6 +114,6 @@ private fun RowScope.SlotKey(
 ) {
     if (text != null) Key(label ?: text, height = height, function = true) { onText(text) }
     else Box(Modifier.weight(1f).height(height + KEY_GAP_V).padding(horizontal = KEY_GAP_H / 2, vertical = KEY_GAP_V / 2)) {
-        Box(Modifier.matchParentSize().clip(RoundedCornerShape(6.dp)).background(LocalKb.current.functionKey))
+        Box(Modifier.matchParentSize().clip(RoundedCornerShape(8.dp)).background(LocalKb.current.functionKey.copy(alpha = 0.5f)))
     }
 }

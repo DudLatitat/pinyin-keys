@@ -75,12 +75,20 @@ class KeyboardExploreTest {
     }
 
     private fun tapDesc(desc: String) {
-        // The tool buttons hide behind suggestions / Paste; "‹" brings them back.
+        // The tool buttons hide behind suggestions / Paste; the left Tools icon brings them back.
         freshScreen()
-        if (!device.hasObject(By.desc(desc))) device.findObject(By.text("‹"))?.click()
+        if (!device.hasObject(By.desc(desc))) {
+            (device.findObject(By.desc("Show tools")) ?: device.findObject(By.text("‹")))?.click()
+        }
         Thread.sleep(300); freshScreen()
         (device.wait(Until.findObject(By.desc(desc)), 3000) ?: error("no button \"$desc\"")).click()
         Thread.sleep(400)
+    }
+
+    private fun openTool(label: String) {
+        tapDesc("Tools")
+        tap(label)
+        Thread.sleep(300)
     }
 
     private fun type(s: String) {
@@ -187,7 +195,7 @@ class KeyboardExploreTest {
     @Test fun editPanelCut() {
         open("edit")
         type("good night")
-        tapDesc("Edit")
+        openTool("Text edit")
         shot("panel")
         tap("Select all"); tap("Cut")
         Thread.sleep(300)
@@ -222,8 +230,7 @@ class KeyboardExploreTest {
 
     @Test fun oneHanded() {
         open("one_handed")
-        tapDesc("Edit")
-        tap("One-handed")
+        openTool("One-handed")
         Thread.sleep(500)
         shot("one_handed")
         type("ok")

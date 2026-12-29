@@ -200,11 +200,11 @@ internal fun PinyinKeysService.warmUpConnection() {
 }
 
 internal fun PinyinKeysService.togglePolite() {
-    // Cycles 随 casual → 俏 slang → 敬 polite.
+    // Cycles Casual -> Slang -> Polite.
     tone.value = tone.value.next()
     val v = tone.value
     lifecycleScope.launch(Dispatchers.IO) { Settings(this@togglePolite).tone = v }
-    toast("${v.label} tone (${v.icon}) for translations")
+    toast("Translation tone: ${v.label}")
 }
 
 /**
@@ -217,10 +217,10 @@ internal fun PinyinKeysService.explainCopied() {
     val now = android.os.SystemClock.uptimeMillis()
     if (assistState.value is AssistState.Loading && now - lastTranslateTapAt < 600) return
     lastTranslateTapAt = now
-    // Always prefer the live system clipboard when user explicitly taps 解.
+    // Always prefer the live system clipboard when user explicitly taps Explain.
     val text = readClipboard() ?: latestClip?.takeIf { !Clips.isImage(it) }
     if (text.isNullOrBlank() || onlyHan(text).isEmpty()) {
-        assistState.value = AssistState.Error("Copy a Chinese message first, then tap 解.")
+        assistState.value = AssistState.Error("Copy a Chinese message first, then tap Explain.")
         return
     }
     activeTranslationService?.cancelActive()

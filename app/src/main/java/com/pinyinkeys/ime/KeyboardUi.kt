@@ -1,110 +1,130 @@
 package com.pinyinkeys.ime
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.ContentPaste
-import androidx.compose.material.icons.outlined.ContentPasteGo
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.EmojiEmotions
-import androidx.compose.material.icons.outlined.KeyboardDoubleArrowLeft
-import androidx.compose.material.icons.outlined.KeyboardDoubleArrowRight
-import androidx.compose.material.icons.outlined.OpenInFull
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.ui.text.font.FontWeight
-import com.pinyinkeys.ime.translate.Sentence
-import com.pinyinkeys.ime.translate.SentenceDetails
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.FilterChip
 import android.view.HapticFeedbackConstants
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.zIndex
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import kotlin.math.roundToInt
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.automirrored.outlined.KeyboardReturn
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.ContentPasteGo
+import androidx.compose.material.icons.outlined.Done
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.KeyboardCapslock
+import androidx.compose.material.icons.outlined.KeyboardDoubleArrowLeft
+import androidx.compose.material.icons.outlined.KeyboardDoubleArrowRight
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.zIndex
+import com.pinyinkeys.ime.translate.Sentence
+import com.pinyinkeys.ime.translate.SentenceDetails
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 private val NUMBER_ROW = "1234567890"
 private val LETTER_ROWS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
@@ -114,8 +134,8 @@ private val SYMBOL_PAGES = listOf(
 )
 
 /**
- * Colors modeled on a typical phone keyboard: black/light-grey background, rounded keys,
- * and darker "function" keys (shift, backspace, ?123, enter).
+ * Semantic keyboard palette: matte layered neutrals, sculpted key surfaces, and a
+ * single restrained signature accent for active states and primary CTAs.
  */
 data class KbColors(
     val background: Color,
@@ -127,16 +147,27 @@ data class KbColors(
     val accent: Color,
     /** Dark theme? (decides the colors used for text on cards). */
     val dark: Boolean = true,
-)
+) {
+    /** Crisp 0.5dp hairline divider & card stroke. */
+    val hairline: Color get() = label.copy(alpha = if (dark) 0.10f else 0.12f)
+    /** Subtle keycap rim highlight for tactile depth. */
+    val keyRim: Color get() = label.copy(alpha = if (dark) 0.07f else 0.08f)
+    /** 1dp bottom shadow lip beneath each sculpted keycap. */
+    val keyLip: Color get() = if (dark) Color.Black.copy(alpha = 0.44f) else Color(0xFF0F172A).copy(alpha = 0.17f)
+    /** Distinct card surface for Assist / Practice / Clipboard cards. */
+    val card: Color get() = if (dark) toolbar else Color(0xFFFFFFFF)
+    /** Soft translucent accent tint for active chips, shift-on, and selected tiles. */
+    val accentMuted: Color get() = accent.copy(alpha = if (dark) 0.18f else 0.14f)
+}
 
 private val DarkKb = KbColors(
-    background = Color(0xFF0F1115), toolbar = Color(0xFF171A20), key = Color(0xFF2B2F38),
+    background = Color(0xFF0F1115), toolbar = Color(0xFF161920), key = Color(0xFF2B2F38),
     functionKey = Color(0xFF1E222A), pressed = Color(0xFF3E4452), label = Color(0xFFF2F4F8),
     accent = Color(0xFF7FA6FF),
 )
 private val LightKb = KbColors(
     background = Color(0xFFE9ECEF), toolbar = Color(0xFFF4F6F8), key = Color(0xFFFFFFFF),
-    functionKey = Color(0xFFCFD5DE), pressed = Color(0xFFBAC2CE), label = Color(0xFF111318),
+    functionKey = Color(0xFFD2D8E1), pressed = Color(0xFFBAC2CE), label = Color(0xFF111318),
     accent = Color(0xFF2F6BFF), dark = false,
 )
 
@@ -145,18 +176,18 @@ val THEMES: Map<String, KbColors> = linkedMapOf(
     "Dark" to DarkKb,
     "Light" to LightKb,
     "Black" to KbColors(
-        background = Color(0xFF000000), toolbar = Color(0xFF000000), key = Color(0xFF1A1C20),
-        functionKey = Color(0xFF101215), pressed = Color(0xFF31353D), label = Color(0xFFECEFF4),
+        background = Color(0xFF000000), toolbar = Color(0xFF0B0D10), key = Color(0xFF1B1E23),
+        functionKey = Color(0xFF111317), pressed = Color(0xFF30353E), label = Color(0xFFECEFF4),
         accent = Color(0xFF8AB4FF),
     ),
     // Matte smoky dark forest green (low-saturation frosted charcoal-olive finish).
     "Green Shadow" to KbColors(
-        background = Color(0xFF151B17), toolbar = Color(0xFF1D2520), key = Color(0xFF313F36),
-        functionKey = Color(0xFF232D27), pressed = Color(0xFF46584C), label = Color(0xFFEDF2EE),
+        background = Color(0xFF151B17), toolbar = Color(0xFF1B231E), key = Color(0xFF303E35),
+        functionKey = Color(0xFF222C26), pressed = Color(0xFF45574B), label = Color(0xFFEDF2EE),
         accent = Color(0xFF86A891),
     ),
     "Midnight" to KbColors(
-        background = Color(0xFF0D1320), toolbar = Color(0xFF131B2C), key = Color(0xFF222E46),
+        background = Color(0xFF0D1320), toolbar = Color(0xFF121A2A), key = Color(0xFF222E46),
         functionKey = Color(0xFF172136), pressed = Color(0xFF324363), label = Color(0xFFE8EEF9),
         accent = Color(0xFF7AA8F8),
     ),
@@ -179,6 +210,16 @@ private val ALTERNATES: Map<Char, List<String>> = mapOf(
     'n' to listOf("ñ"),
 )
 private val PERIOD_ALTERNATES = listOf(".", ",", "?", "!", "'", "\"", ":", ";", "-", "…")
+
+/** Maps EditorInfo action labels to crisp Material vector icons for the accent Enter key. */
+internal fun enterIconFor(label: String?): ImageVector = when (label) {
+    "Search" -> Icons.Outlined.Search
+    "Send" -> Icons.AutoMirrored.Outlined.Send
+    "Done" -> Icons.Outlined.Done
+    "Next", "Go" -> Icons.AutoMirrored.Outlined.ArrowForward
+    "Back" -> Icons.AutoMirrored.Outlined.ArrowBack
+    else -> Icons.AutoMirrored.Outlined.KeyboardReturn
+}
 
 /** Shift key: off, one capital letter, or caps lock (tap cycles through them). */
 enum class Shift { Off, On, Lock }
@@ -203,6 +244,7 @@ fun KeyboardUi(
     assist: AssistState,
     onTranslate: () -> Unit,
     onInsertChinese: () -> Unit,
+    onDismissAssist: () -> Unit = {},
     detailsStates: Map<Sentence, Load<SentenceDetails>>,
     onExpand: (Sentence) -> Unit,
     whyStates: Map<Sentence, Load<String>>,
@@ -270,7 +312,7 @@ fun KeyboardUi(
     /** Changes for every new text box, so the keys go back to the letters there. */
     fieldId: Int = 0,
 ) {
-    // Which panel shows instead of the letter keys (emoji, clipboard, editing).
+    // Which panel shows instead of the letter keys (tools drawer, emoji, clipboard, editing).
     var panelShown by remember { mutableStateOf(Panel.Keys) }
     // Emoji search: the query typed with the keys (null = not searching).
     var emojiQuery by remember { mutableStateOf<String?>(null) }
@@ -284,35 +326,63 @@ fun KeyboardUi(
     LaunchedEffect(fieldId) { page = 0; panelShown = Panel.Keys; emojiQuery = null }
     val kb = THEMES[theme] ?: if (isSystemInDarkTheme()) DarkKb else LightKb
     // Card text colors follow the theme; pinyin uses the theme's accent color.
-    val colors = if (kb.dark) darkColorScheme(primary = kb.accent) else lightColorScheme(primary = kb.accent)
+    val colors = if (kb.dark) darkColorScheme(
+        primary = kb.accent,
+        surface = kb.card,
+        onSurface = kb.label,
+        onSurfaceVariant = kb.label.copy(alpha = 0.65f),
+    ) else lightColorScheme(
+        primary = kb.accent,
+        surface = kb.card,
+        onSurface = kb.label,
+        onSurfaceVariant = kb.label.copy(alpha = 0.65f),
+    )
 
     MaterialTheme(colorScheme = colors) {
       CompositionLocalProvider(LocalKb provides kb, LocalSpeak provides onSpeak, LocalToneColors provides toneColors, LocalFeedback provides feedback) {
-        Surface(color = kb.background) {
-            // While typing pinyin, the suggestion bar takes the toolbar's place (like other keyboards).
+        Surface(color = kb.background, contentColor = kb.label) {
+            // Unified 48dp top ribbon across every state (zero layout shift).
             val toolbar: @Composable () -> Unit = {
                 val close = { panelShown = Panel.Keys }
-                if (composing.isNotEmpty()) CandidateBar(composing, candidates, onCandidate)
-                else if (panelShown == Panel.Emoji && emojiQuery != null)
-                    EmojiSearchBar(emojiQuery ?: "", onEmoji, onClose = { emojiQuery = null })
-                else if (panelShown == Panel.Emoji) EmojiHeader(emojiTab, { emojiTab = it }, close, onBackspace, onSearch = { emojiQuery = "" })
-                else if (panelShown == Panel.Clipboard && clipboardAllowed) ClipboardHeader(close, onClearClipHistory)
-                // Like a standard keyboard, the bar changes with what you're doing: word
-                // suggestions while typing, a Paste button after a copy, otherwise the tools.
-                // (Translate results and Practice keep the tools so their buttons stay visible.)
-                // Right after an autocorrect: "teh → the", tap to undo.
-                else if (!toolsForced && !sensitive && correction != null)
-                    CorrectionBar(correction, onUndoCorrection)
-                // A fresh copy or screenshot comes first (it disappears once you type).
-                else if (!toolsForced && clipboardAllowed && showPasteChip && pastePreview != null &&
-                    assist is AssistState.Idle
-                ) PasteBar(pastePreview, onShowTools, onPasteChip)
-                else if (!toolsForced && !sensitive && assist is AssistState.Idle &&
-                    (mode == Mode.Assist || practice is PracticeState.Idle) && suggestions.isNotEmpty()
-                ) SuggestionBar(suggestions, onShowTools, onSuggestion, onForgetSuggestion, wordHint, onHintEmoji, onHintChinese)
-                else Toolbar(sensitive || numberPad != null, mode, onMode, assist, onTranslate, onInsertChinese,
-                    practice, onStartPractice, onHint, panelShown, togglePanel, onOpenSettings, tone, onTogglePolite, onExplain,
-                    showPasteChip && clipboardAllowed, onPasteChip, canUndo && !sensitive, onUndo, clipboardAllowed)
+                when {
+                    composing.isNotEmpty() -> CandidateBar(composing, candidates, onCandidate)
+                    panelShown == Panel.Tools -> ToolsHeader(close)
+                    panelShown == Panel.Emoji && emojiQuery != null ->
+                        EmojiSearchBar(emojiQuery ?: "", onEmoji, onClose = { emojiQuery = null })
+                    panelShown == Panel.Emoji ->
+                        EmojiHeader(emojiTab, { emojiTab = it }, close, onBackspace, onSearch = { emojiQuery = "" })
+                    panelShown == Panel.Clipboard && clipboardAllowed ->
+                        ClipboardHeader(close, onClearClipHistory)
+                    panelShown == Panel.Edit -> EditHeader(close)
+                    !toolsForced && !sensitive && correction != null ->
+                        CorrectionBar(correction, onUndoCorrection)
+                    !toolsForced && clipboardAllowed && showPasteChip && pastePreview != null &&
+                        assist is AssistState.Idle ->
+                        PasteBar(pastePreview, onShowTools, onPasteChip)
+                    !toolsForced && !sensitive && assist is AssistState.Idle &&
+                        (mode == Mode.Assist || practice is PracticeState.Idle) && suggestions.isNotEmpty() ->
+                        SuggestionBar(suggestions, onShowTools, onSuggestion, onForgetSuggestion, wordHint, onHintEmoji, onHintChinese)
+                    else -> Toolbar(
+                        sensitive = sensitive || numberPad != null,
+                        mode = mode,
+                        assist = assist,
+                        onTranslate = onTranslate,
+                        onInsertChinese = onInsertChinese,
+                        onDismissAssist = onDismissAssist,
+                        practice = practice,
+                        onStartPractice = onStartPractice,
+                        onHint = onHint,
+                        panel = panelShown,
+                        onPanel = togglePanel,
+                        onOpenSettings = onOpenSettings,
+                        tone = tone,
+                        showPasteChip = showPasteChip && clipboardAllowed,
+                        onPasteChip = onPasteChip,
+                        canUndo = canUndo && !sensitive,
+                        onUndo = onUndo,
+                        clipboardAllowed = clipboardAllowed,
+                    )
+                }
             }
             val panel: @Composable () -> Unit = {
                 if (!sensitive) when (mode) {
@@ -321,9 +391,27 @@ fun KeyboardUi(
                 }
             }
             val letterKeys: @Composable () -> Unit = {
-                Keys(page, { page = it }, shift, onShift, chinese, onToggleChinese, onText, onBackspace, onEnter, onSwitchKeyboard,
-                    onCursorMove, onReplaceLast, onUndoSpace, showNumberRow, sensitive = sensitive,
-                    glide = if (chinese || sensitive) null else glide, onSpaceHold = onSpaceHold, onCommaHold = onOpenSettings)
+                Keys(
+                    page = page,
+                    onPage = { page = it },
+                    shift = shift,
+                    onShift = onShift,
+                    chinese = chinese,
+                    onToggleChinese = onToggleChinese,
+                    onText = onText,
+                    onBackspace = onBackspace,
+                    onEnter = onEnter,
+                    enterLabel = enterLabel,
+                    onSwitchKeyboard = onSwitchKeyboard,
+                    onCursorMove = onCursorMove,
+                    onReplaceLast = onReplaceLast,
+                    onUndoSpace = onUndoSpace,
+                    showNumberRow = showNumberRow,
+                    sensitive = sensitive,
+                    glide = if (chinese || sensitive) null else glide,
+                    onSpaceHold = onSpaceHold,
+                    onCommaHold = onOpenSettings,
+                )
             }
             val keys: @Composable () -> Unit = {
                 val close = { panelShown = Panel.Keys }
@@ -331,21 +419,38 @@ fun KeyboardUi(
                     Panel.Keys -> if (numberPad != null)
                         NumberPad(numberPad, enterLabel, onText, onBackspace, onEnter)
                     else OneHanded(oneHanded, onOneHanded, letterKeys)
+                    Panel.Tools -> ToolsGrid(
+                        sensitive = sensitive || numberPad != null,
+                        clipboardAllowed = clipboardAllowed,
+                        mode = mode,
+                        tone = tone,
+                        canUndo = canUndo && !sensitive,
+                        oneHanded = oneHanded,
+                        onToggleMode = {
+                            onMode(if (mode == Mode.Assist) Mode.Practice else Mode.Assist)
+                        },
+                        onCycleTone = onTogglePolite,
+                        onExplain = { close(); onExplain() },
+                        onOpenClipboard = { panelShown = Panel.Clipboard },
+                        onOpenEdit = { panelShown = Panel.Edit },
+                        onToggleOneHanded = { onOneHanded(if (oneHanded == 0) 1 else 0); close() },
+                        onUndo = { onUndo(); close() },
+                        onOpenSettings = { close(); onOpenSettings() },
+                    )
                     // Searching emoji: the letter keys type into the search box, not the app.
                     Panel.Emoji -> if (emojiQuery != null) Keys(
                         0, {}, Shift.Off, {}, false, {}, { t -> emojiQuery = (emojiQuery ?: "") + t.lowercase() },
-                        { emojiQuery = (emojiQuery ?: "").dropLast(1) }, { emojiQuery = null }, onSwitchKeyboard,
+                        { emojiQuery = (emojiQuery ?: "").dropLast(1) }, { emojiQuery = null }, null, onSwitchKeyboard,
                         {}, {}, {}, showNumberRow = false,
                     ) else EmojiGrid(emojiTab, recentEmoji, onEmoji)
                     // No clipboard or editing panel in password fields.
                     Panel.Clipboard -> if (!clipboardAllowed) letterKeys()
                         else {
-                            // Newest copy first (marked "Latest"), then pinned items, then older copies.
-                            val latest = clipHistory.firstOrNull()
+                            val latest = remember(panelShown, clipHistory) { readClipboard() ?: clipHistory.firstOrNull() }
                             val items = buildList {
                                 if (latest != null) add(ClipItem(latest, latest in pinnedClips, current = true))
                                 pinnedClips.filter { it != latest }.forEach { add(ClipItem(it, pinned = true, current = false)) }
-                                clipHistory.drop(1).filter { it !in pinnedClips }.forEach { add(ClipItem(it, pinned = false, current = false)) }
+                                clipHistory.filter { it != latest && it !in pinnedClips }.forEach { add(ClipItem(it, pinned = false, current = false)) }
                             }
                             ClipboardGrid(
                                 items,
@@ -358,12 +463,9 @@ fun KeyboardUi(
                         onOneHanded = { onOneHanded(if (oneHanded == 0) 1 else 0); close() })
                 }
             }
-            // BoxWithConstraints tells us how wide the keyboard window is.
             // navigationBarsPadding keeps the bottom row clear of Android 15+'s gesture bar,
             // dismiss chevron and IME switcher globe so those never steal taps from !#1 or Enter.
             BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding()) {
-                // Wide screen (foldable's inner screen): like a standard keyboard, keep the
-                // keys centred at about 88% of the width and make them a little taller.
                 val wide = maxWidth >= 600.dp
                 val contentWidth = if (wide) maxWidth * 0.88f else minOf(maxWidth, 720.dp)
                 val base = if (wide) WideKeys else NormalKeys
@@ -372,8 +474,8 @@ fun KeyboardUi(
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         toolbar()
                         Column(
-                            Modifier.width(contentWidth).padding(horizontal = 6.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            Modifier.width(contentWidth).padding(horizontal = 4.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             panel()
                             keys()
@@ -387,17 +489,19 @@ fun KeyboardUi(
 }
 
 /**
- * The slim bar above the keys: mode switch, Translate (or Restart), the next action
- * (Insert Chinese / Hint).
+ * Calm, uncluttered top ribbon following the Universal Design Guidelines:
+ * - Left: frameless Tools drawer toggle (GridView) housing secondary controls (Mode, Tone, Explain, Edit, One-Handed, Settings).
+ * - Center: one clear contextual primary action pill ("Translate", "Insert", "Practice", or "Hint") with plain literal copy.
+ * - Right: strictly high-frequency frameless utility icons (Undo when available, Emoji, Clipboard).
  */
 @Composable
 private fun Toolbar(
     sensitive: Boolean,
     mode: Mode,
-    onMode: (Mode) -> Unit,
     assist: AssistState,
     onTranslate: () -> Unit,
     onInsertChinese: () -> Unit,
+    onDismissAssist: () -> Unit,
     practice: PracticeState,
     onStartPractice: () -> Unit,
     onHint: () -> Unit,
@@ -405,8 +509,6 @@ private fun Toolbar(
     onPanel: (Panel) -> Unit,
     onOpenSettings: () -> Unit,
     tone: com.pinyinkeys.ime.translate.Tone,
-    onTogglePolite: () -> Unit,
-    onExplain: () -> Unit,
     showPasteChip: Boolean,
     onPasteChip: () -> Unit,
     canUndo: Boolean = false,
@@ -416,81 +518,120 @@ private fun Toolbar(
     val kb = LocalKb.current
     val loading = assist is AssistState.Loading || practice is PracticeState.Loading ||
         (assist is AssistState.Result && !assist.complete)
-    // Spread evenly with generous breathing room when everything fits; on narrow screens
-    // (e.g. a cover screen with Insert + Undo), scroll horizontally with comfortable 10dp gaps.
     val showInsert = mode == Mode.Assist && assist is AssistState.Result && assist.complete
     val showHint = mode == Mode.Practice && practice is PracticeState.Active && !practice.done
-    val iconCount = (if (showPasteChip) 1 else 0) +
-        (if (!sensitive) {
-            2 + (if (mode == Mode.Assist && !loading && !showInsert) 2 else 0)
-        } else 0) +
-        (if (canUndo) 1 else 0) +
-        (if (!sensitive || clipboardAllowed) 1 else 0) +
-        (if (clipboardAllowed) 1 else 0) +
-        2 // Edit + Settings
-    val neededWidth = (iconCount * 44).dp + (if (showInsert) 76.dp else 0.dp) + (if (showHint) 68.dp else 0.dp) + 16.dp
 
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().height(48.dp).background(kb.toolbar),
-        contentAlignment = Alignment.Center,
-    ) {
-        val barWidth = minOf(maxWidth, 640.dp)
-        val scrollable = neededWidth > barWidth
-        val rowMod = if (scrollable) {
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .height(48.dp)
-                .padding(horizontal = 12.dp)
-        } else {
-            Modifier
-                .width(barWidth)
-                .height(48.dp)
-                .padding(horizontal = 8.dp)
-        }
-        Row(
-            rowMod,
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (scrollable) Arrangement.spacedBy(10.dp) else Arrangement.SpaceEvenly,
-        ) {
-            // Something was just copied: offer it.
-            if (showPasteChip) IconPill(Icons.Outlined.ContentPasteGo, "Paste", true, onClick = onPasteChip)
-            if (!sensitive) {
-                // 助 = Assist (help), 练 = Practice. Tap to switch.
-                IconPill(
-                    if (mode == Mode.Assist) "助" else "练",
-                    if (mode == Mode.Assist) "Assist mode" else "Practice mode",
-                    true,
-                ) {
-                    onMode(if (mode == Mode.Assist) Mode.Practice else Mode.Assist)
+    RibbonChrome {
+        // Left anchor: Tools drawer (progressive disclosure for Mode, Tone, Explain, Edit, One-Handed, Settings).
+        RibbonIconButton(
+            icon = Icons.Outlined.GridView,
+            description = "Tools",
+            active = panel == Panel.Tools,
+            onClick = { onPanel(Panel.Tools) },
+        )
+        RibbonDivider()
+
+        // Primary contextual CTA (plain literal copy, zero cryptic single-character glyphs).
+        if (!sensitive) {
+            when {
+                loading -> RibbonActionPill(
+                    label = if (mode == Mode.Practice) "Loading…" else "Translating…",
+                    loading = true,
+                    onClick = {},
+                )
+                showInsert -> {
+                    RibbonActionPill(
+                        label = "Insert",
+                        icon = Icons.Outlined.Check,
+                        accent = true,
+                        onClick = onInsertChinese,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    RibbonIconButton(
+                        icon = Icons.Outlined.Refresh,
+                        description = "Translate",
+                        onClick = onTranslate,
+                    )
+                    RibbonIconButton(
+                        icon = Icons.Outlined.Close,
+                        description = "Dismiss translation",
+                        onClick = onDismissAssist,
+                    )
                 }
-                // 译 = translate (a spinner replaces it while working).
-                if (loading) Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = kb.accent)
-                } else when (mode) {
-                    Mode.Assist -> IconPill("译", "Translate", false, onClick = onTranslate)
-                    Mode.Practice -> IconPill(
-                        if (practice is PracticeState.Active) "↻" else "译",
-                        if (practice is PracticeState.Active) "Restart practice" else "Start practice",
-                        false,
+                showHint -> {
+                    RibbonActionPill(
+                        label = "Hint",
+                        icon = Icons.Outlined.Lightbulb,
+                        accent = true,
+                        onClick = onHint,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    RibbonIconButton(
+                        icon = Icons.Outlined.Refresh,
+                        description = "Restart practice",
                         onClick = onStartPractice,
                     )
                 }
-                if (mode == Mode.Assist && !loading && !showInsert) {
-                    // Hide 解 and 随 while Insert is active so the bar stays spacious and unclipped.
-                    IconPill("解", "Explain copied Chinese", false, onClick = onExplain)
-                    IconPill(tone.icon, "Tone: ${tone.label}", tone != com.pinyinkeys.ime.translate.Tone.Casual, onClick = onTogglePolite)
-                }
-                if (showInsert) Pill("Insert", accent = true, onClick = onInsertChinese)
-                if (showHint) Pill("Hint", onClick = onHint)
+                mode == Mode.Practice -> RibbonActionPill(
+                    label = "Practice",
+                    icon = Icons.Outlined.School,
+                    onClick = onStartPractice,
+                )
+                else -> RibbonActionPill(
+                    label = "Translate",
+                    secondary = if (tone != com.pinyinkeys.ime.translate.Tone.Casual) tone.label else null,
+                    icon = Icons.Outlined.Translate,
+                    onClick = onTranslate,
+                )
             }
-            // ↶ undoes the last thing typed, pasted, inserted or corrected.
-            if (canUndo) IconPill(Icons.AutoMirrored.Outlined.Undo, "Undo", false, onClick = onUndo)
-            // No emoji in password or numeric fields (terminals, which allow the clipboard, keep it).
-            if (!sensitive || clipboardAllowed) IconPill(Icons.Outlined.EmojiEmotions, "Emoji", panel == Panel.Emoji) { onPanel(Panel.Emoji) }
-            if (clipboardAllowed) IconPill(Icons.Outlined.ContentPaste, "Clipboard", panel == Panel.Clipboard) { onPanel(Panel.Clipboard) }
-            IconPill(Icons.Outlined.Edit, "Edit", panel == Panel.Edit) { onPanel(Panel.Edit) }
-            IconPill(Icons.Outlined.Settings, "Settings", false, onClick = onOpenSettings)
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        // Right cluster: high-frequency frameless quick utilities.
+        if (showPasteChip) {
+            RibbonIconButton(
+                icon = Icons.Outlined.ContentPasteGo,
+                description = "Paste",
+                tintOverride = kb.accent,
+                onClick = onPasteChip,
+            )
+        }
+        if (canUndo) {
+            RibbonIconButton(
+                icon = Icons.AutoMirrored.Outlined.Undo,
+                description = "Undo",
+                onClick = onUndo,
+            )
+        }
+        if (!sensitive || clipboardAllowed) {
+            RibbonIconButton(
+                icon = Icons.Outlined.EmojiEmotions,
+                description = "Emoji",
+                active = panel == Panel.Emoji,
+                onClick = { onPanel(Panel.Emoji) },
+            )
+        }
+        if (clipboardAllowed) {
+            RibbonIconButton(
+                icon = Icons.Outlined.ContentPaste,
+                description = "Clipboard",
+                active = panel == Panel.Clipboard,
+                onClick = { onPanel(Panel.Clipboard) },
+            )
+        }
+        if (sensitive && !clipboardAllowed) {
+            RibbonIconButton(
+                icon = Icons.Outlined.Edit,
+                description = "Edit",
+                active = panel == Panel.Edit,
+                onClick = { onPanel(Panel.Edit) },
+            )
+            RibbonIconButton(
+                icon = Icons.Outlined.Settings,
+                description = "Settings",
+                onClick = onOpenSettings,
+            )
         }
     }
 }
@@ -499,50 +640,62 @@ private fun Toolbar(
 internal fun onAccentColor(accent: Color): Color =
     if (accent.luminance() > 0.30f) Color(0xFF0B1426) else Color.White
 
-/** A round toolbar button with a line icon (themed, like a standard keyboard). */
+/** Clean pill button for the ribbon's primary contextual action ("Translate", "Insert", "Hint"). */
 @Composable
-private fun IconPill(icon: ImageVector, description: String, active: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun RibbonActionPill(
+    label: String,
+    secondary: String? = null,
+    icon: ImageVector? = null,
+    accent: Boolean = false,
+    loading: Boolean = false,
+    onClick: () -> Unit,
+) {
     val kb = LocalKb.current
-    Box(
+    val view = LocalView.current
+    val feedback = LocalFeedback.current
+    val shape = RoundedCornerShape(999.dp)
+    val bg = if (accent) kb.accent else kb.key
+    val fg = if (accent) onAccentColor(kb.accent) else kb.label
+    val border = if (accent) null else BorderStroke(0.5.dp, kb.hairline)
+    Row(
         Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (active) kb.key else kb.functionKey)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, Modifier.size(20.dp), tint = kb.label.copy(alpha = if (enabled) 1f else 0.4f)) }
-}
-
-/** A round icon button in the toolbar with a text label (译, 解...); [active] when its panel is open. */
-@Composable
-private fun IconPill(icon: String, description: String, active: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    val kb = LocalKb.current
-    Box(
-        Modifier
-            .size(36.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (active) kb.key else kb.functionKey)
-            .semantics { contentDescription = description }
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Text(icon, fontSize = 16.sp, color = kb.label.copy(alpha = if (enabled) 1f else 0.4f)) }
-}
-
-/** A small rounded toolbar button. */
-@Composable
-private fun Pill(text: String, selected: Boolean = false, accent: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val kb = LocalKb.current
-    Box(
-        Modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(if (accent) kb.accent else if (selected) kb.key else kb.functionKey)
-            .clickable(enabled = enabled, onClick = onClick)
+            .height(34.dp)
+            .clip(shape)
+            .background(bg)
+            .then(if (border != null) Modifier.border(border, shape) else Modifier)
+            .clickable(enabled = !loading) {
+                keyTap(view, feedback)
+                onClick()
+            }
             .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-            color = if (accent) onAccentColor(kb.accent) else kb.label.copy(alpha = if (enabled) 1f else 0.4f))
+        if (loading) {
+            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = kb.accent)
+        } else if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = if (accent) fg else kb.accent,
+            )
+        }
+        Text(
+            label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
+        if (secondary != null) {
+            Text(
+                "· $secondary",
+                fontSize = 12.sp,
+                color = fg.copy(alpha = 0.6f),
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -550,20 +703,29 @@ private fun Pill(text: String, selected: Boolean = false, accent: Boolean = fals
 @Composable
 private fun CandidateBar(composing: String, candidates: List<Candidate>, onPick: (Candidate) -> Unit) {
     val kb = LocalKb.current
-    Row(Modifier.fillMaxWidth().height(48.dp).background(kb.toolbar), verticalAlignment = Alignment.CenterVertically) {
-        Text(composing, fontSize = 13.sp, color = kb.label.copy(alpha = 0.6f),
-            modifier = Modifier.padding(horizontal = 6.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+    RibbonChrome {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(kb.accentMuted)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            Text(composing, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = kb.accent)
+        }
+        Spacer(Modifier.width(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             itemsIndexed(candidates) { i, c ->
+                val shape = RoundedCornerShape(8.dp)
                 Box(
                     Modifier
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (i == 0) kb.key else kb.toolbar)
+                        .height(38.dp)
+                        .clip(shape)
+                        .background(if (i == 0) kb.key else Color.Transparent)
+                        .then(if (i == 0) Modifier.border(0.5.dp, kb.hairline, shape) else Modifier)
                         .clickable { onPick(c) }
                         .padding(horizontal = 10.dp),
                     contentAlignment = Alignment.Center,
-                ) { Text(c.word, fontSize = 20.sp, color = kb.label) }
+                ) { Text(c.word, fontSize = 19.sp, color = kb.label) }
             }
         }
     }
@@ -612,6 +774,7 @@ private fun Keys(
     onText: (String) -> Unit,
     onBackspace: () -> Unit,
     onEnter: () -> Unit,
+    enterLabel: String? = null,
     onSwitchKeyboard: () -> Unit,
     onCursorMove: (Int) -> Unit,
     onReplaceLast: (String) -> Unit,
@@ -629,7 +792,7 @@ private fun Keys(
     LaunchedEffect(chinese) {
         if (firstRun) { firstRun = false; return@LaunchedEffect }
         flash = if (chinese) "中" else "EN"
-        delay(700)
+        delay(650)
         flash = null
     }
     // Where the keys are in the window, to draw the glide trail and clamped popups in the right place.
@@ -643,104 +806,178 @@ private fun Keys(
         }
         altOverlay.containerWidthPx = c.size.width.toFloat()
     }) {
-    // Letters glide only on the letters page.
-    CompositionLocalProvider(
-        LocalGlide provides if (page == 0) glide else null,
-        LocalAlternatesOverlay provides altOverlay,
-    ) {
-    Column {
-        if (showNumberRow) KeyRow { NUMBER_ROW.forEach { c -> Key(c.toString(), preview = true, height = LocalKeyHeights.current.number, fontSize = 19) { onText(c.toString()) } } }
-        if (page == 0) {
-            LETTER_ROWS.forEachIndexed { i, row ->
-                KeyRow {
-                    if (i == 1) Spacer1(0.5f)
-                    if (i == 2) Key(
-                        if (shift == Shift.Lock) "⇪" else "⇧", 1.5f, function = true,
-                        labelColor = if (shift != Shift.Off) kb.accent else null, onClick = onShift,
-                    )
-                    row.forEach { c ->
-                        val label = if (shift != Shift.Off) c.uppercase() else c.toString()
-                        val alts = ALTERNATES[c]?.map { if (shift != Shift.Off) it.uppercase() else it }
-                        Key(label, preview = true, alternates = alts, onAlternate = onReplaceLast, glideChar = c) { onText(label) }
-                    }
-                    if (i == 1) Spacer1(0.5f)
-                    if (i == 2) Key("⌫", 1.5f, function = true, repeat = true, onClick = onBackspace)
-                }
-            }
-        } else {
-            val rows = SYMBOL_PAGES[page - 1]
-            rows.forEachIndexed { i, row ->
-                KeyRow {
-                    if (i == 2) Key(if (page == 1) "1/2" else "2/2", 1.5f, function = true) { onPage(if (page == 1) 2 else 1) }
-                    row.forEach { c -> Key(c.toString(), preview = true) { onText(c.toString()) } }
-                    if (i == 2) Key("⌫", 1.5f, function = true, repeat = true, onClick = onBackspace)
-                }
-            }
-        }
-        KeyRow {
-            Key(if (page == 0) "!#1" else "ABC", 1.4f, function = true) { onPage(if (page == 0) 1 else 0) }
-            if (!sensitive) LanguageKey(chinese, onToggleChinese)
-            // Hold comma for the Pinyin Keys settings (like other keyboards).
-            Key(if (chinese) "，" else ",", 1f, onLongPress = onCommaHold) { onText(",") }
-            // Slide along the space bar to move the cursor.
-            // Space on a symbols page goes back to the letters (like other keyboards).
-            // The space bar names the current language, like other keyboards.
-            // Hold (without sliding) to pick another keyboard.
-            Key(if (chinese) "拼音" else "English", if (sensitive) 5.4f else 4.4f, onCursor = onCursorMove, onDragStart = onUndoSpace, fontSize = 14,
-                onLongPress = onSpaceHold,
-                labelColor = kb.label.copy(alpha = 0.55f)) { onText(" "); if (page != 0) onPage(0) }
-            Key(if (chinese) "。" else ".", 1f, alternates = PERIOD_ALTERNATES, onAlternate = onReplaceLast) { onText(".") }
-            Key("⏎", 1.4f, function = true, onClick = onEnter)
-        }
-    }
-    }
-    // Long-press alternates popup rendered at the full Keys grid level so it is never clipped.
-    val overlayItems = altOverlay.items
-    if (overlayItems != null && altOverlay.selected >= 0) {
-        val accentFg = onAccentColor(kb.accent)
-        Row(
-            Modifier
-                .zIndex(10f)
-                .offset { IntOffset(altOverlay.leftPx.roundToInt(), altOverlay.topPx.roundToInt()) }
-                .clip(KEY_SHAPE)
-                .background(kb.pressed),
+        // Letters glide only on the letters page.
+        CompositionLocalProvider(
+            LocalGlide provides if (page == 0) glide else null,
+            LocalAlternatesOverlay provides altOverlay,
         ) {
-            overlayItems.forEachIndexed { i, a ->
-                Box(
-                    Modifier.size(width = 36.dp, height = 46.dp)
-                        .background(if (i == altOverlay.selected) kb.accent else kb.pressed),
-                    contentAlignment = Alignment.Center,
-                ) { Text(a, fontSize = 20.sp, color = if (i == altOverlay.selected) accentFg else kb.label) }
+            Column {
+                if (showNumberRow) KeyRow {
+                    NUMBER_ROW.forEach { c ->
+                        Key(
+                            label = c.toString(),
+                            preview = true,
+                            height = LocalKeyHeights.current.number,
+                            fontSize = 18,
+                            labelColor = kb.label.copy(alpha = 0.88f),
+                        ) { onText(c.toString()) }
+                    }
+                }
+                if (page == 0) {
+                    LETTER_ROWS.forEachIndexed { i, row ->
+                        KeyRow {
+                            if (i == 1) Spacer1(0.5f)
+                            if (i == 2) Key(
+                                label = if (shift == Shift.Lock) "⇪" else "⇧",
+                                weight = 1.5f,
+                                function = true,
+                                accentFill = shift == Shift.Lock,
+                                tintedFill = shift == Shift.On,
+                                icon = if (shift == Shift.Lock) Icons.Outlined.KeyboardCapslock else Icons.Outlined.ArrowUpward,
+                                labelColor = when (shift) {
+                                    Shift.Lock -> onAccentColor(kb.accent)
+                                    Shift.On -> kb.accent
+                                    Shift.Off -> kb.label.copy(alpha = 0.88f)
+                                },
+                                onClick = onShift,
+                            )
+                            row.forEach { c ->
+                                val label = if (shift != Shift.Off) c.uppercase() else c.toString()
+                                val alts = ALTERNATES[c]?.map { if (shift != Shift.Off) it.uppercase() else it }
+                                val numHint = if (!showNumberRow && i == 0) ALTERNATES[c]?.firstOrNull() else null
+                                Key(
+                                    label = label,
+                                    preview = true,
+                                    alternates = alts,
+                                    onAlternate = onReplaceLast,
+                                    glideChar = c,
+                                    subHint = numHint,
+                                ) { onText(label) }
+                            }
+                            if (i == 1) Spacer1(0.5f)
+                            if (i == 2) Key(
+                                label = "⌫",
+                                weight = 1.5f,
+                                function = true,
+                                repeat = true,
+                                icon = Icons.AutoMirrored.Outlined.Backspace,
+                                labelColor = kb.label.copy(alpha = 0.88f),
+                                onClick = onBackspace,
+                            )
+                        }
+                    }
+                } else {
+                    val rows = SYMBOL_PAGES[page - 1]
+                    rows.forEachIndexed { i, row ->
+                        KeyRow {
+                            if (i == 2) Key(if (page == 1) "1/2" else "2/2", 1.5f, function = true, fontSize = 14) {
+                                onPage(if (page == 1) 2 else 1)
+                            }
+                            row.forEach { c -> Key(c.toString(), preview = true) { onText(c.toString()) } }
+                            if (i == 2) Key(
+                                label = "⌫",
+                                weight = 1.5f,
+                                function = true,
+                                repeat = true,
+                                icon = Icons.AutoMirrored.Outlined.Backspace,
+                                labelColor = kb.label.copy(alpha = 0.88f),
+                                onClick = onBackspace,
+                            )
+                        }
+                    }
+                }
+                KeyRow {
+                    Key(if (page == 0) "!#1" else "ABC", 1.4f, function = true, fontSize = 14) { onPage(if (page == 0) 1 else 0) }
+                    if (!sensitive) LanguageKey(chinese, onToggleChinese)
+                    // Hold comma for Pinyin Keys settings.
+                    Key(if (chinese) "，" else ",", 1f, function = true, onLongPress = onCommaHold) { onText(",") }
+                    // Slide along the space bar to move the cursor; hold for keyboard switcher.
+                    Key(
+                        label = if (chinese) "拼音" else "English",
+                        weight = if (sensitive) 5.4f else 4.4f,
+                        onCursor = onCursorMove,
+                        onDragStart = onUndoSpace,
+                        fontSize = 13,
+                        onLongPress = onSpaceHold,
+                        labelColor = kb.label.copy(alpha = 0.52f),
+                    ) { onText(" "); if (page != 0) onPage(0) }
+                    Key(if (chinese) "。" else ".", 1f, function = true, alternates = PERIOD_ALTERNATES, onAlternate = onReplaceLast) { onText(".") }
+                    Key(
+                        label = enterLabel ?: "⏎",
+                        weight = 1.4f,
+                        function = true,
+                        accentFill = true,
+                        icon = enterIconFor(enterLabel),
+                        onClick = onEnter,
+                    )
+                }
             }
         }
-    }
-    // The glide trail, drawn over the keys while your finger moves.
-    if (glide != null && glide.active) {
-        val trail = kb.accent.copy(alpha = 0.7f)
-        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
-            val pts = glide.points
-            for (i in 1 until pts.size) {
-                drawLine(
-                    trail,
-                    Offset(pts[i - 1].x - keysOrigin[0], pts[i - 1].y - keysOrigin[1]),
-                    Offset(pts[i].x - keysOrigin[0], pts[i].y - keysOrigin[1]),
-                    strokeWidth = 6.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                )
+        // Long-press alternates popup rendered at the full Keys grid level so it is never clipped.
+        val overlayItems = altOverlay.items
+        if (overlayItems != null && altOverlay.selected >= 0) {
+            val accentFg = onAccentColor(kb.accent)
+            Surface(
+                modifier = Modifier
+                    .zIndex(10f)
+                    .offset { IntOffset(altOverlay.leftPx.roundToInt(), altOverlay.topPx.roundToInt()) },
+                shape = RoundedCornerShape(10.dp),
+                color = kb.pressed,
+                shadowElevation = 6.dp,
+                border = BorderStroke(0.5.dp, kb.hairline),
+            ) {
+                Row {
+                    overlayItems.forEachIndexed { i, a ->
+                        Box(
+                            Modifier
+                                .size(width = 36.dp, height = 46.dp)
+                                .background(if (i == altOverlay.selected) kb.accent else Color.Transparent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                a,
+                                fontSize = 20.sp,
+                                fontWeight = if (i == altOverlay.selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (i == altOverlay.selected) accentFg else kb.label,
+                            )
+                        }
+                    }
+                }
             }
         }
-    }
-    androidx.compose.animation.AnimatedVisibility(
-        visible = flash != null,
-        modifier = Modifier.align(Alignment.Center),
-        enter = fadeIn(tween(120)) + androidx.compose.animation.scaleIn(tween(160), initialScale = 0.7f),
-        exit = fadeOut(tween(250)),
-    ) {
-        Box(
-            Modifier.size(96.dp).clip(RoundedCornerShape(20.dp)).background(kb.accent.copy(alpha = 0.92f)),
-            contentAlignment = Alignment.Center,
-        ) { Text(flash ?: "", fontSize = 40.sp, color = onAccentColor(kb.accent), fontWeight = FontWeight.Bold) }
-    }
+        // The glide trail, drawn over the keys while your finger moves.
+        if (glide != null && glide.active) {
+            val trail = kb.accent.copy(alpha = 0.72f)
+            Canvas(Modifier.matchParentSize()) {
+                val pts = glide.points
+                for (i in 1 until pts.size) {
+                    drawLine(
+                        trail,
+                        Offset(pts[i - 1].x - keysOrigin[0], pts[i - 1].y - keysOrigin[1]),
+                        Offset(pts[i].x - keysOrigin[0], pts[i].y - keysOrigin[1]),
+                        strokeWidth = 5.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = flash != null,
+            modifier = Modifier.align(Alignment.Center),
+            enter = fadeIn(tween(120)) + scaleIn(tween(160), initialScale = 0.78f),
+            exit = fadeOut(tween(220)),
+        ) {
+            Surface(
+                modifier = Modifier.size(88.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = kb.accent.copy(alpha = 0.94f),
+                shadowElevation = 8.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(flash ?: "", fontSize = 36.sp, color = onAccentColor(kb.accent), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 }
 
@@ -751,15 +988,17 @@ private fun KeyRow(content: @Composable RowScope.() -> Unit) {
 }
 
 /** Visual gaps between keys (part of each key's touch area). */
-internal val KEY_GAP_H = 6.dp
-internal val KEY_GAP_V = 7.dp
+internal val KEY_GAP_H = 5.dp
+internal val KEY_GAP_V = 8.dp
 
-/** "中/En" key: the active language is drawn brighter. */
+/** Cleanly stacked "中 / En" language key matching sculpted keycap depth. */
 @Composable
 private fun RowScope.LanguageKey(chinese: Boolean, onClick: () -> Unit) {
     val kb = LocalKb.current
     val view = LocalView.current
     val feedback = LocalFeedback.current
+    val on = if (chinese) onAccentColor(kb.accent) else kb.label
+    val off = on.copy(alpha = 0.42f)
     Box(
         Modifier
             .weight(1f)
@@ -768,20 +1007,35 @@ private fun RowScope.LanguageKey(chinese: Boolean, onClick: () -> Unit) {
                 keyTap(view, feedback)
                 onClick()
             }
-            .padding(horizontal = KEY_GAP_H / 2, vertical = KEY_GAP_V / 2)
-            .clip(KEY_SHAPE)
-            // Lit up in the accent color while typing Chinese, so the mode is obvious.
-            .background(if (chinese) kb.accent else kb.functionKey),
+            .padding(horizontal = KEY_GAP_H / 2, vertical = KEY_GAP_V / 2),
     ) {
-        val on = if (chinese) onAccentColor(kb.accent) else kb.label
-        val off = (if (chinese) onAccentColor(kb.accent) else kb.label).copy(alpha = 0.45f)
-        // "中" top-left, "/" in the middle, "En" bottom-right, each small enough not to overlap.
-        Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
-            Text("中", fontSize = 11.sp, color = if (chinese) on else off,
-                modifier = Modifier.offset(y = (-5).dp))
-            Text("/", fontSize = 14.sp, color = off)
-            Text("En", fontSize = 12.sp, color = if (chinese) off else on,
-                modifier = Modifier.offset(y = 5.dp))
+        // 1dp bottom shadow lip for sculpted hardware feel.
+        Box(Modifier.matchParentSize().clip(KEY_SHAPE).background(kb.keyLip))
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(bottom = 1.dp)
+                .clip(KEY_SHAPE)
+                .background(if (chinese) kb.accent else kb.functionKey)
+                .then(if (!chinese) Modifier.border(0.5.dp, kb.keyRim, KEY_SHAPE) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text(
+                    if (chinese) "中" else "En",
+                    fontSize = 13.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = on,
+                )
+                Text(
+                    if (chinese) "En" else "中",
+                    fontSize = 9.sp,
+                    lineHeight = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = off,
+                )
+            }
         }
     }
 }
@@ -791,13 +1045,13 @@ data class KeyHeights(val key: Dp, val number: Dp, val showNumberRow: Boolean = 
 internal val NormalKeys = KeyHeights(key = 42.dp, number = 36.dp)
 private val WideKeys = KeyHeights(key = 48.dp, number = 40.dp)
 internal val LocalKeyHeights = staticCompositionLocalOf { NormalKeys }
-/** Slightly rounded key corners on the 4dp radius scale (8dp). */
+/** Key corner radius locked to the 4dp grid (8dp). */
 private val KEY_SHAPE = RoundedCornerShape(8.dp)
 
 /**
- * One key. [preview] shows a bigger copy of the letter above your finger while pressed;
- * [repeat] keeps firing while held (used for backspace); [function] keys (shift, enter...)
- * are drawn darker. Every press gives a light tap vibration, like other keyboards.
+ * One sculpted key. Supports crisp vector icons ([icon]), signature accent fill ([accentFill]),
+ * subtle active tint ([tintedFill]), top-right secondary hints ([subHint]), key-press previews,
+ * long-press alternates, spacebar cursor slide, and glide typing.
  */
 @Composable
 internal fun RowScope.Key(
@@ -806,6 +1060,10 @@ internal fun RowScope.Key(
     preview: Boolean = false,
     repeat: Boolean = false,
     function: Boolean = false,
+    accentFill: Boolean = false,
+    tintedFill: Boolean = false,
+    icon: ImageVector? = null,
+    subHint: String? = null,
     labelColor: Color? = null,
     height: Dp = LocalKeyHeights.current.key,
     fontSize: Int? = null,
@@ -823,18 +1081,13 @@ internal fun RowScope.Key(
     onClick: () -> Unit,
 ) {
     val kb = LocalKb.current
-    // Our own pressed state: the key types on touch-DOWN (like other keyboards), not on
-    // release, which is what makes typing feel immediate.
     var pressed by remember { mutableStateOf(false) }
     val view = LocalView.current
     val latestOnClick by rememberUpdatedState(onClick)
     val latestFeedback by rememberUpdatedState(LocalFeedback.current)
     if (repeat) {
-        // Held down: after a short pause, keep repeating until released.
         LaunchedEffect(pressed) {
             if (!pressed) return@LaunchedEffect
-            // Start repeating sooner and speed up the longer it's held (like other keyboards):
-            // 50 ms per step at first, down to 20 ms.
             delay(300)
             var interval = 50L
             while (true) {
@@ -844,177 +1097,228 @@ internal fun RowScope.Key(
             }
         }
     }
-    val pressScale by androidx.compose.animation.core.animateFloatAsState(
-        if (pressed) 0.9f else 1f,
-        androidx.compose.animation.core.spring(dampingRatio = 0.55f, stiffness = 900f),
+    val pressScale by animateFloatAsState(
+        if (pressed) 0.94f else 1f,
+        spring(dampingRatio = 0.6f, stiffness = 1000f),
         label = "keyPress",
     )
-    // Index of the highlighted alternate while the long-press popup is open (-1 = closed).
     var popupSel by remember { mutableStateOf(-1) }
     val latestAlt by rememberUpdatedState(onAlternate)
     val latestCursor by rememberUpdatedState(onCursor)
     val latestDragStart by rememberUpdatedState(onDragStart)
-    // Read the latest options inside the gesture instead of restarting it when they change
-    // (e.g. o ↔ O as auto-capitals switch). Restarting mid-press used to leave a key stuck.
     val latestAlternates by rememberUpdatedState(alternates)
     val latestLongPress by rememberUpdatedState(onLongPress)
     val glide = if (glideChar != null) LocalGlide.current else null
     val latestGlide by rememberUpdatedState(glide)
     val altOverlay = LocalAlternatesOverlay.current
     val latestOverlay by rememberUpdatedState(altOverlay)
-    // Where this key is in the keyboard window (glide paths and clamped popups use these).
     val origin = remember { floatArrayOf(0f, 0f) }
     val hasSlide = onCursor != null
     val touch = Modifier.pointerInput(hasSlide) {
         awaitEachGesture {
-          try {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val alternates = latestAlternates
-            // Remember where on the key this tap landed (for touch-aware autocorrect).
-            if (size.width > 0 && size.height > 0) {
-                TouchTracker.dx = down.position.x / size.width - 0.5f
-                TouchTracker.dy = down.position.y / size.height - 0.5f
-            }
-            pressed = true
-            keyTap(view, latestFeedback)
-            // Every key types the moment it's touched, so fast, overlapping taps always come
-            // out in the right order. A long-press alternate or a space-bar slide then
-            // replaces / takes back what was typed.
-            latestOnClick()
-            val glideNow = latestGlide
-            if (alternates == null && onCursor == null && onLongPress == null && glideNow == null) {
-                waitForUpOrCancellation()
-                pressed = false
-                return@awaitEachGesture
-            }
-            val start = down.position.x
-            val startTime = down.uptimeMillis
-            val stepPx = 12.dp.toPx()      // space bar: one character per 12dp of sliding
-            val optionPx = 36.dp.toPx()    // width of one alternate in the popup
-            val popupHeightPx = 46.dp.toPx()
-            val popupMarginPx = 6.dp.toPx()
-            val slideThresholdPx = 10.dp.toPx()
-            var dragging = false
-            var moved = 0
-            var lifted = false
-            var lastX = start
-            var gliding = false
-            var longPressed = false
-            var popupLeftPx = 0f
-            var popupMoved = false
-            fun root(p: Offset) = Offset(p.x + origin[0], p.y + origin[1])
-            while (true) {
-                // Wake up regularly even if the finger doesn't move, to notice a long press.
-                val event = withTimeoutOrNull(40) { awaitPointerEvent() }
-                val change = event?.changes?.firstOrNull { it.id == down.id }
-                if (change != null && !change.pressed) { lifted = true; break }
-                // Safety: if no finger is down any more, end the press.
-                if (event != null && event.changes.none { it.pressed }) { lifted = true; break }
-                if (change != null) lastX = change.position.x
-                val dx = lastX - start
-                // Glide typing: the finger left this key (more than half a key away) before
-                // a long-press popup opened.
-                if (glideNow != null && change != null) {
-                    if (!gliding && popupSel < 0 &&
-                        (change.position - down.position).getDistance() > size.width * 0.6f
-                    ) {
-                        gliding = true
-                        glideNow.start(root(down.position))
-                    }
-                    if (gliding) { glideNow.add(root(change.position)); change.consume(); continue }
+            try {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val alternates = latestAlternates
+                if (size.width > 0 && size.height > 0) {
+                    TouchTracker.dx = down.position.x / size.width - 0.5f
+                    TouchTracker.dy = down.position.y / size.height - 0.5f
                 }
-                // Hold without sliding: the key's long-press action.
-                val heldFor = (change?.uptimeMillis ?: android.os.SystemClock.uptimeMillis()) - startTime
-                if (latestLongPress != null && !longPressed && !dragging && heldFor > 450) {
-                    longPressed = true
-                    if (latestFeedback.vibrate) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    latestLongPress?.invoke()
+                pressed = true
+                keyTap(view, latestFeedback)
+                latestOnClick()
+                val glideNow = latestGlide
+                if (alternates == null && onCursor == null && onLongPress == null && glideNow == null) {
+                    waitForUpOrCancellation()
+                    pressed = false
+                    return@awaitEachGesture
                 }
-                if (latestCursor != null && !longPressed) {
-                    if (!dragging && kotlin.math.abs(dx) > 16.dp.toPx()) { dragging = true; latestDragStart() }
-                    if (dragging) {
-                        val steps = (dx / stepPx).toInt()
-                        if (steps != moved) { latestCursor?.invoke(steps - moved); moved = steps }
+                val start = down.position.x
+                val startTime = down.uptimeMillis
+                val stepPx = 12.dp.toPx()
+                val optionPx = 36.dp.toPx()
+                val popupHeightPx = 46.dp.toPx()
+                val popupMarginPx = 6.dp.toPx()
+                val slideThresholdPx = 10.dp.toPx()
+                var dragging = false
+                var moved = 0
+                var lifted = false
+                var lastX = start
+                var lastY = down.position.y
+                var gliding = false
+                var longPressed = false
+                var popupLeftPx = 0f
+                var popupMoved = false
+                fun root(p: Offset) = Offset(p.x + origin[0], p.y + origin[1])
+                while (true) {
+                    val event = withTimeoutOrNull(40) { awaitPointerEvent() }
+                    val change = event?.changes?.firstOrNull { it.id == down.id }
+                    if (change != null && !change.pressed) { lifted = true; break }
+                    if (event != null && event.changes.none { it.pressed }) { lifted = true; break }
+                    if (change != null) {
+                        lastX = change.position.x
+                        lastY = change.position.y
                     }
-                }
-                if (alternates != null) {
-                    val held = (change?.uptimeMillis ?: android.os.SystemClock.uptimeMillis()) - startTime
-                    if (popupSel < 0 && held > 350) {
-                        popupSel = 0
-                        popupMoved = false
-                        val ov = latestOverlay
-                        if (ov != null) {
-                            popupLeftPx = ov.show(
-                                alternates, origin[0], origin[1], size.width.toFloat(),
-                                optionPx, popupHeightPx, popupMarginPx,
-                            )
-                        }
-                        if (latestFeedback.vibrate) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    }
-                    if (popupSel >= 0) {
-                        if (!popupMoved && kotlin.math.abs(dx) > slideThresholdPx) popupMoved = true
-                        if (popupMoved) {
-                            val ov = latestOverlay
-                            popupSel = if (ov != null) {
-                                val fingerLocalX = (origin[0] - ov.containerOriginX) + lastX
-                                ((fingerLocalX - popupLeftPx) / optionPx).toInt().coerceIn(0, alternates.lastIndex)
-                            } else {
-                                (dx / optionPx).roundToInt().coerceIn(0, alternates.lastIndex)
+                    val dx = lastX - start
+                    val dy = lastY - down.position.y
+                    val movedDist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                    if (glideNow != null && change != null) {
+                        val startGlide = !gliding && (
+                            (popupSel < 0 && movedDist > size.width * 0.5f) ||
+                            (popupSel >= 0 && (dy > size.height * 0.65f || (alternates?.size == 1 && movedDist > size.width * 0.8f)))
+                        )
+                        if (startGlide) {
+                            if (popupSel >= 0) {
+                                latestOverlay?.hide()
+                                popupSel = -1
                             }
-                            ov?.selected = popupSel
+                            gliding = true
+                            glideNow.start(root(down.position))
+                        }
+                        if (gliding) { glideNow.add(root(change.position)); change.consume(); continue }
+                    }
+                    val heldFor = (change?.uptimeMillis ?: android.os.SystemClock.uptimeMillis()) - startTime
+                    if (latestLongPress != null && !longPressed && !dragging && movedDist < 12.dp.toPx() && heldFor > 450) {
+                        longPressed = true
+                        if (latestFeedback.vibrate) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        latestLongPress?.invoke()
+                    }
+                    if (latestCursor != null && !longPressed) {
+                        if (!dragging && kotlin.math.abs(dx) > 16.dp.toPx()) { dragging = true; latestDragStart() }
+                        if (dragging) {
+                            val steps = (dx / stepPx).toInt()
+                            if (steps != moved) { latestCursor?.invoke(steps - moved); moved = steps }
                         }
                     }
+                    if (alternates != null && !gliding) {
+                        val held = (change?.uptimeMillis ?: android.os.SystemClock.uptimeMillis()) - startTime
+                        if (popupSel < 0 && held > 350 && movedDist < 12.dp.toPx()) {
+                            popupSel = 0
+                            popupMoved = false
+                            val ov = latestOverlay
+                            if (ov != null) {
+                                popupLeftPx = ov.show(
+                                    alternates, origin[0], origin[1], size.width.toFloat(),
+                                    optionPx, popupHeightPx, popupMarginPx,
+                                )
+                            }
+                            if (latestFeedback.vibrate) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        }
+                        if (popupSel >= 0) {
+                            if (!popupMoved && kotlin.math.abs(dx) > slideThresholdPx) popupMoved = true
+                            if (popupMoved) {
+                                val ov = latestOverlay
+                                popupSel = if (ov != null) {
+                                    val fingerLocalX = (origin[0] - ov.containerOriginX) + lastX
+                                    ((fingerLocalX - popupLeftPx) / optionPx).toInt().coerceIn(0, alternates.lastIndex)
+                                } else {
+                                    (dx / optionPx).roundToInt().coerceIn(0, alternates.lastIndex)
+                                }
+                                ov?.selected = popupSel
+                            }
+                        }
+                    }
+                    change?.consume()
                 }
-                change?.consume()
+                if (gliding) glideNow?.end()
+                else if (lifted && popupSel >= 0 && alternates != null) latestAlt(alternates[popupSel])
+            } finally {
+                if (popupSel >= 0) latestOverlay?.hide()
+                popupSel = -1
+                pressed = false
             }
-            if (gliding) glideNow?.end()
-            // The letter was already typed on touch-down; a chosen alternate replaces it.
-            else if (lifted && popupSel >= 0 && alternates != null) latestAlt(alternates[popupSel])
-          } finally {
-            // Whatever happened (finger lifted, gesture cancelled), never leave the key stuck.
-            if (popupSel >= 0) latestOverlay?.hide()
-            popupSel = -1
-            pressed = false
-          }
         }
     }
-    // zIndex: draw a pressed key (and its preview) on top of its neighbours.
-    // The touch area is the whole cell, including the gap around the drawn key, so a tap
-    // that lands slightly off still hits the nearest key (no dead space between keys).
+
+    val capFill = when {
+        pressed && accentFill -> kb.accent.copy(alpha = 0.78f)
+        pressed -> kb.pressed
+        accentFill -> kb.accent
+        tintedFill -> kb.accentMuted
+        function -> kb.functionKey
+        else -> kb.key
+    }
+    val fgColor = labelColor ?: if (accentFill) onAccentColor(kb.accent) else kb.label
+
+    // Preserve text semantics on icon keys (e.g. "⌫") so UI automation & accessibility see them.
+    val semanticsMod = if (icon != null) {
+        Modifier.semantics {
+            text = AnnotatedString(label)
+            contentDescription = label
+        }
+    } else Modifier
+
     Box(
-        Modifier.weight(weight).height(height + KEY_GAP_V).zIndex(if (pressed) 1f else 0f)
+        Modifier
+            .weight(weight)
+            .height(height + KEY_GAP_V)
+            .zIndex(if (pressed) 1f else 0f)
             .onGloballyPositioned { c ->
                 val pos = c.positionInWindow()
                 origin[0] = pos.x; origin[1] = pos.y
                 if (glideChar != null) glide?.keyRects?.set(glideChar, Rect(pos, c.size.toSize()))
             }
+            .then(semanticsMod)
             .then(touch),
     ) {
         Box(
             Modifier
                 .matchParentSize()
                 .padding(horizontal = KEY_GAP_H / 2, vertical = KEY_GAP_V / 2)
-                // Pressed keys shrink a little and spring back.
-                .graphicsLayer { scaleX = pressScale; scaleY = pressScale }
-                .clip(KEY_SHAPE)
-                .background(if (pressed) kb.pressed else if (function) kb.functionKey else kb.key),
-            contentAlignment = Alignment.Center,
+                .graphicsLayer { scaleX = pressScale; scaleY = pressScale },
         ) {
-            // Short labels (letters, symbols) big; words like "ABC" or "1/2" a bit smaller.
-            val size = fontSize ?: if (label.length > 1) 17 else 22
-            Text(label, fontSize = size.sp, color = labelColor ?: kb.label)
+            // Subtle 1dp bottom shadow lip for sculpted hardware depth.
+            Box(Modifier.matchParentSize().clip(KEY_SHAPE).background(kb.keyLip))
+            // Keycap surface (depresses 1dp downward on press).
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .padding(top = if (pressed) 1.dp else 0.dp, bottom = if (pressed) 0.dp else 1.dp)
+                    .clip(KEY_SHAPE)
+                    .background(capFill)
+                    .then(
+                        if (!accentFill) Modifier.border(
+                            0.5.dp,
+                            if (tintedFill) kb.accent.copy(alpha = 0.45f) else kb.keyRim,
+                            KEY_SHAPE,
+                        ) else Modifier,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (subHint != null) {
+                    Text(
+                        subHint,
+                        fontSize = 9.sp,
+                        lineHeight = 9.sp,
+                        color = kb.label.copy(alpha = 0.38f),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp),
+                    )
+                }
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = fgColor)
+                } else {
+                    val size = fontSize ?: if (label.length > 1) 15 else 21
+                    Text(
+                        label,
+                        fontSize = size.sp,
+                        fontWeight = if (function && label.length > 1) FontWeight.Medium else FontWeight.Normal,
+                        color = fgColor,
+                    )
+                }
+            }
         }
         if (preview && pressed && popupSel < 0 && glide?.active != true) {
+            val previewShape = RoundedCornerShape(10.dp)
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = (-50).dp)
                     .size(width = 46.dp, height = 48.dp)
-                    .clip(KEY_SHAPE)
-                    .background(kb.pressed),
+                    .clip(previewShape)
+                    .background(kb.pressed)
+                    .border(0.5.dp, kb.hairline, previewShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, fontSize = 26.sp, color = kb.label)
+                Text(label, fontSize = 25.sp, fontWeight = FontWeight.Medium, color = kb.label)
             }
         }
     }
@@ -1025,7 +1329,7 @@ private fun RowScope.Spacer1(weight: Float) {
     Box(Modifier.weight(weight))
 }
 
-/** Translate button, sentence cards and "Insert Chinese", above the keys. */
+/** Assist sentence cards & inline error state above the keys. */
 @Composable
 private fun AssistPanel(
     state: AssistState,
@@ -1039,25 +1343,60 @@ private fun AssistPanel(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state is AssistState.Loading) SentenceCardSkeleton()
-        if (state is AssistState.Error) Text(state.message, color = MaterialTheme.colorScheme.error, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        if (state is AssistState.Error) {
+            val kb = LocalKb.current
+            val errShape = RoundedCornerShape(10.dp)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(errShape)
+                    .background(kb.card)
+                    .border(0.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f), errShape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(state.message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            }
+        }
         if (state is AssistState.Result) {
-            // Cap the height so the keys stay on screen; scroll if there are many sentences.
             Column(
                 Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val explained = state.reply != null
                 state.result.sentences.forEachIndexed { i, sentence ->
-                    // key(): remember each card's expanded state separately, reset on a new translation.
                     androidx.compose.runtime.key(state.result, i) {
-                        SentenceCard(sentence, detailsStates[sentence], whyStates[sentence], savedStates[sentence], { onExpand(sentence) }, { onWhy(sentence) }, { onSave(sentence) }, done = i < guidedDone, showEnglish = explained)
+                        SentenceCard(
+                            sentence,
+                            detailsStates[sentence],
+                            whyStates[sentence],
+                            savedStates[sentence],
+                            { onExpand(sentence) },
+                            { onWhy(sentence) },
+                            { onSave(sentence) },
+                            done = i < guidedDone,
+                            showEnglish = explained,
+                        )
                     }
                 }
-                // After explaining a received message: a suggested reply (Insert types it).
                 state.reply?.let { reply ->
-                    Text("Suggested reply", fontSize = 12.sp, color = LocalKb.current.label.copy(alpha = 0.6f))
+                    Text(
+                        "Suggested reply",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = LocalKb.current.label.copy(alpha = 0.58f),
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                     androidx.compose.runtime.key(reply) {
-                        SentenceCard(reply, detailsStates[reply], whyStates[reply], savedStates[reply], { onExpand(reply) }, { onWhy(reply) }, { onSave(reply) }, showEnglish = true)
+                        SentenceCard(
+                            reply,
+                            detailsStates[reply],
+                            whyStates[reply],
+                            savedStates[reply],
+                            { onExpand(reply) },
+                            { onWhy(reply) },
+                            { onSave(reply) },
+                            showEnglish = true,
+                        )
                     }
                 }
             }
@@ -1069,28 +1408,30 @@ private fun AssistPanel(
 @Composable
 private fun SentenceCardSkeleton() {
     val kb = LocalKb.current
+    val shape = RoundedCornerShape(12.dp)
     val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(
-        initialValue = 0.14f,
-        targetValue = 0.28f,
+        initialValue = 0.10f,
+        targetValue = 0.22f,
         animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse),
         label = "skeletonAlpha",
     )
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(kb.key)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .clip(shape)
+            .background(kb.card)
+            .border(0.5.dp, kb.hairline, shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.fillMaxWidth(0.55f).height(24.dp).clip(RoundedCornerShape(6.dp)).background(kb.label.copy(alpha = pulse)))
-        Box(Modifier.fillMaxWidth(0.75f).height(16.dp).clip(RoundedCornerShape(4.dp)).background(kb.label.copy(alpha = pulse * 0.8f)))
+        Box(Modifier.fillMaxWidth(0.52f).height(24.dp).clip(RoundedCornerShape(6.dp)).background(kb.label.copy(alpha = pulse)))
+        Box(Modifier.fillMaxWidth(0.72f).height(16.dp).clip(RoundedCornerShape(4.dp)).background(kb.label.copy(alpha = pulse * 0.8f)))
     }
 }
 
 /**
- * One sentence: hanzi and pinyin. Tap to expand into structure chips and a "Why?" button;
- * tap again to collapse.
+ * One sentence: hanzi and pinyin on a calm card with hairline stroke. Tap to expand into
+ * word breakdown chips and a "Why?" explanation; tap again to collapse.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1105,46 +1446,63 @@ private fun SentenceCard(
     done: Boolean = false,
     showEnglish: Boolean = false,
 ) {
+    val kb = LocalKb.current
     var expanded by remember { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(12.dp)
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(LocalKb.current.key)
+            .clip(cardShape)
+            .background(kb.card)
+            .border(0.5.dp, kb.hairline, cardShape)
             .clickable {
                 expanded = !expanded
                 if (expanded) onExpand()
             }
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(sentence.hanzi, fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurface)
-                    // ✓ once you've typed this sentence yourself in 中 mode.
-                    if (done) Text("  ✓", fontSize = 20.sp, color = androidx.compose.ui.graphics.Color(0xFF34C759))
+                    Text(sentence.hanzi, fontSize = 23.sp, fontWeight = FontWeight.Normal, color = kb.label)
+                    if (done) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Outlined.Check,
+                            contentDescription = "Completed",
+                            tint = Color(0xFF32D583),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
                 PinyinText(sentence.pinyin, 15, FontWeight.Medium)
-                // For explained (received) messages, also show what it means.
-                if (showEnglish) Text(sentence.en, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
+                if (showEnglish) Text(sentence.en, fontSize = 13.sp, color = kb.label.copy(alpha = 0.72f))
             }
-            // Small icon buttons so the sentence gets most of the width.
-            // 🔊 reads the Chinese aloud; ☆/★ saves the sentence.
+            // Side-by-side 38dp actions: Read aloud & Save.
             val speak = LocalSpeak.current
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                SmallIcon(Icons.AutoMirrored.Outlined.VolumeUp, "Read aloud") { speak(sentence.hanzi) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                CardActionIcon(Icons.AutoMirrored.Outlined.VolumeUp, "Read aloud", tint = kb.label.copy(alpha = 0.75f)) {
+                    speak(sentence.hanzi)
+                }
                 when (saved) {
-                    Load.Loading -> CircularProgressIndicator(Modifier.padding(6.dp).size(16.dp), strokeWidth = 2.dp)
-                    else -> SmallIcon(if (saved is Load.Loaded) Icons.Filled.Star else Icons.Outlined.StarBorder, "Save",
-                        enabled = saved !is Load.Loaded, onClick = onSave)
+                    Load.Loading -> Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = kb.accent)
+                    }
+                    else -> CardActionIcon(
+                        icon = if (saved is Load.Loaded) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        description = "Save",
+                        tint = if (saved is Load.Loaded) kb.accent else kb.label.copy(alpha = 0.75f),
+                        enabled = saved !is Load.Loaded,
+                        onClick = onSave,
+                    )
                 }
             }
         }
         if (saved is Load.Error) Text(saved.message, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
         if (!expanded) return@Column
         when (details) {
-            null, Load.Loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            null, Load.Loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = kb.accent)
             is Load.Error -> ErrorRow(details.message, onExpand)
             is Load.Loaded -> {
                 FlowRow(
@@ -1152,32 +1510,33 @@ private fun SentenceCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val speakWord = LocalSpeak.current
+                    val chipShape = RoundedCornerShape(8.dp)
                     details.value.chunks.forEach { chunk ->
-                        // Each word: characters, pinyin, English meaning, grammar role.
-                        // Tap it to hear just that word.
                         Column(
                             Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .clip(chipShape)
+                                .background(kb.functionKey)
+                                .border(0.5.dp, kb.hairline, chipShape)
                                 .clickable { speakWord(chunk.hanzi) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Text(chunk.hanzi, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                            Text(chunk.hanzi, fontSize = 17.sp, color = kb.label)
                             PinyinText(chunk.pinyin, 12)
                             if (chunk.meaning.isNotEmpty()) Text(
-                                chunk.meaning, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                chunk.meaning,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = kb.label,
                             )
-                            Text(chunk.role, fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f))
+                            Text(chunk.role, fontSize = 10.sp, color = kb.label.copy(alpha = 0.58f))
                         }
                     }
                 }
                 when (why) {
-                    null -> TextButton(onClick = onWhy) { Text("Why?") }
-                    Load.Loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    is Load.Loaded -> Text(why.value, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                    null -> TextButton(onClick = onWhy) { Text("Why?", color = kb.accent) }
+                    Load.Loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = kb.accent)
+                    is Load.Loaded -> Text(why.value, fontSize = 13.sp, lineHeight = 19.sp, color = kb.label.copy(alpha = 0.88f))
                     is Load.Error -> ErrorRow(why.message, onWhy)
                 }
             }
@@ -1193,50 +1552,43 @@ private fun ErrorRow(message: String, onRetry: () -> Unit) {
     }
 }
 
-/** Assist / Practice switch at the top of the panel. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun ModeToggle(mode: Mode, onMode: (Mode) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Mode.entries.forEach { m ->
-            FilterChip(selected = mode == m, onClick = { onMode(m) }, label = { Text(m.name) })
-        }
-    }
-}
-
 /** Practice: the Chinese stays hidden; type each syllable in pinyin to earn the character. */
 @Composable
 private fun PracticePanel(state: PracticeState) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (state is PracticeState.Error) Text(state.message, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+    val kb = LocalKb.current
+    val shape = RoundedCornerShape(12.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (state is PracticeState.Error) Text(state.message, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
         if (state is PracticeState.Active) {
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(LocalKb.current.key)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .clip(shape)
+                    .background(kb.card)
+                    .border(0.5.dp, kb.hairline, shape)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (state.done) {
-                    Text("Done! Check it, then send. 🎉", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Done — review and send.", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = kb.label)
                 } else {
                     val n = state.units.size
                     Text(
                         "Sentence ${state.sentenceIndex + 1}/$n · ${state.doneInSentence}/${state.totalInSentence}",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        color = kb.label.copy(alpha = 0.58f),
                     )
-                    Text(state.sentences[state.sentenceIndex].en, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(state.sentences[state.sentenceIndex].en, fontSize = 15.sp, color = kb.label)
                     val target = state.current?.syllable.orEmpty()
                     val next = if (state.hintShown) Practice.toToneMarks(target) else "?"
-                    Text("Next: $next", fontSize = 15.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+                    Text("Next: $next", fontSize = 14.sp, color = kb.accent, fontWeight = FontWeight.Medium)
                     if (state.buffer.isNotEmpty()) {
-                        // Red once what's typed can't become the right syllable.
                         val ok = Practice.isPrefix(state.buffer, target, strictTones = true) ||
                             Practice.isPrefix(state.buffer, target, strictTones = false)
                         Text(
-                            state.buffer, fontSize = 20.sp,
-                            color = if (ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                            state.buffer,
+                            fontSize = 19.sp,
+                            color = if (ok) kb.label else MaterialTheme.colorScheme.error,
                         )
                     }
                 }
@@ -1245,19 +1597,15 @@ private fun PracticePanel(state: PracticeState) {
     }
 }
 
-/** "‹" button at the left of the ribbon: shows the tools instead. */
+/** Frameless Tools button at the left of contextual ribbon bars (suggestions, paste). */
 @Composable
 private fun ToolsButton(onClick: () -> Unit) {
-    val kb = LocalKb.current
-    Box(
-        Modifier.size(width = 40.dp, height = 44.dp).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { Text("‹", fontSize = 26.sp, color = kb.label.copy(alpha = 0.8f)) }
+    RibbonIconButton(Icons.Outlined.GridView, "Show tools", onClick = onClick)
 }
 
-/** Three word suggestions, best in the middle (like other keyboards). Tap to use one. */
+/** Three word suggestions, best in the middle (like Gboard). Tap to use; long-press to forget. */
 @Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 private fun SuggestionBar(
     words: List<String>,
     onTools: () -> Unit,
@@ -1268,26 +1616,28 @@ private fun SuggestionBar(
     onHintChinese: (String) -> Unit = {},
 ) {
     val kb = LocalKb.current
-    // Order on screen: 2nd, 1st (middle, bold), 3rd.
     val shown = when (words.size) {
         1 -> listOf(null, words[0], null)
         2 -> listOf(words[1], words[0], null)
         else -> listOf(words[1], words[0], words[2])
     }
-    Row(Modifier.fillMaxWidth().height(44.dp).background(kb.toolbar), verticalAlignment = Alignment.CenterVertically) {
+    RibbonChrome {
         ToolsButton(onTools)
+        RibbonDivider()
         shown.forEachIndexed { i, w ->
-            if (i > 0) Box(Modifier.size(width = 1.dp, height = 20.dp).background(kb.label.copy(alpha = 0.2f)))
+            if (i > 0) Box(Modifier.size(width = 0.5.dp, height = 18.dp).background(kb.hairline))
             Box(
-                // Tap to use; long-press to make the keyboard forget a word it learned.
-                Modifier.weight(1f).height(44.dp).combinedClickable(
-                    enabled = w != null,
-                    onClick = { w?.let(onPick) },
-                    onLongClick = { w?.let(onForget) },
-                ),
+                Modifier
+                    .weight(1f)
+                    .height(44.dp)
+                    .combinedClickable(
+                        enabled = w != null,
+                        onClick = { w?.let(onPick) },
+                        onLongClick = { w?.let(onForget) },
+                    )
+                    .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                // Each word slides/fades in when it changes, like other keyboards.
                 AnimatedContent(
                     targetState = w,
                     transitionSpec = {
@@ -1296,61 +1646,75 @@ private fun SuggestionBar(
                     },
                     label = "suggestion",
                 ) { word ->
-                    // The "keep what I typed" option is shown in quotes.
-                    // The word space will put in (an autocorrect) is bold in the accent colour.
                     val auto = word?.startsWith(PinyinKeysService.AUTO) == true
                     if (word != null) Text(
                         if (word.startsWith(PinyinKeysService.LITERAL)) "\"${word.removePrefix(PinyinKeysService.LITERAL)}\""
                         else word.removePrefix(PinyinKeysService.AUTO),
-                        fontSize = 17.sp, color = if (auto) kb.accent else kb.label, maxLines = 1,
+                        fontSize = 16.sp,
+                        color = if (auto) kb.accent else kb.label,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight = if (auto) FontWeight.Bold else if (i == 1) FontWeight.SemiBold else FontWeight.Normal,
                     )
                 }
             }
         }
-        // The Chinese for the word (tap: hear it; hold: type it instead) and an emoji.
         val speak = LocalSpeak.current
-        if (hint?.hanzi != null) Column(
-            Modifier.padding(horizontal = 2.dp).clip(RoundedCornerShape(8.dp)).background(kb.key)
-                .combinedClickable(onClick = { speak(hint.hanzi) }, onLongClick = { onHintChinese(hint.hanzi) })
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(hint.hanzi, fontSize = 15.sp, color = kb.label, maxLines = 1)
-            hint.pinyin?.let { Text(it, fontSize = 10.sp, color = kb.accent, maxLines = 1) }
+        if (hint?.hanzi != null) {
+            val hintShape = RoundedCornerShape(8.dp)
+            Column(
+                Modifier
+                    .padding(start = 4.dp)
+                    .clip(hintShape)
+                    .background(kb.key)
+                    .border(0.5.dp, kb.hairline, hintShape)
+                    .combinedClickable(onClick = { speak(hint.hanzi) }, onLongClick = { onHintChinese(hint.hanzi) })
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(hint.hanzi, fontSize = 14.sp, lineHeight = 16.sp, color = kb.label, maxLines = 1)
+                hint.pinyin?.let { Text(it, fontSize = 10.sp, lineHeight = 12.sp, color = kb.accent, maxLines = 1) }
+            }
         }
         if (hint?.emoji != null) Box(
             Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).clickable { onHintEmoji(hint.emoji) },
             contentAlignment = Alignment.Center,
-        ) { Text(hint.emoji, fontSize = 22.sp) }
-        if (hint == null) Box(Modifier.width(40.dp)) else Spacer(Modifier.width(4.dp))
+        ) { Text(hint.emoji, fontSize = 21.sp) }
     }
 }
 
-/** After a copy: a Paste button with a preview of what was copied. */
+/** After a copy: a clean Paste pill with a preview of what was copied. */
 @Composable
 private fun PasteBar(preview: String, onTools: () -> Unit, onPaste: () -> Unit) {
     val kb = LocalKb.current
-    Row(Modifier.fillMaxWidth().height(44.dp).background(kb.toolbar), verticalAlignment = Alignment.CenterVertically) {
+    val pillShape = RoundedCornerShape(999.dp)
+    RibbonChrome {
         ToolsButton(onTools)
+        RibbonDivider()
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Row(
                 Modifier
                     .height(34.dp)
-                    .clip(RoundedCornerShape(17.dp))
+                    .clip(pillShape)
                     .background(kb.key)
+                    .border(0.5.dp, kb.hairline, pillShape)
                     .clickable(onClick = onPaste)
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Outlined.ContentPaste, null, Modifier.size(16.dp), tint = kb.label)
+                Icon(Icons.Outlined.ContentPaste, null, Modifier.size(15.dp), tint = kb.accent)
                 Spacer(Modifier.width(6.dp))
-                Text(preview, fontSize = 14.sp, color = kb.label, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(
+                    preview,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = kb.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        Box(Modifier.width(40.dp))
+        Spacer(Modifier.width(40.dp))
     }
 }
 
@@ -1369,11 +1733,14 @@ private fun OneHanded(side: Int, onSide: (Int) -> Unit, content: @Composable () 
         Column(
             Modifier.weight(0.14f).padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            IconPill(if (side > 0) Icons.Outlined.KeyboardDoubleArrowLeft else Icons.Outlined.KeyboardDoubleArrowRight,
-                "Move keys", false) { onSide(-side) }
-            IconPill(Icons.Outlined.OpenInFull, "Full width", false) { onSide(0) }
+            RibbonIconButton(
+                if (side > 0) Icons.Outlined.KeyboardDoubleArrowLeft else Icons.Outlined.KeyboardDoubleArrowRight,
+                "Move keys",
+                onClick = { onSide(-side) },
+            )
+            RibbonIconButton(Icons.Outlined.OpenInFull, "Full width", onClick = { onSide(0) })
         }
     }
     Row(Modifier.fillMaxWidth().background(kb.background), verticalAlignment = Alignment.CenterVertically) {
@@ -1406,40 +1773,66 @@ val LocalToneColors = staticCompositionLocalOf { true }
 /** Pinyin, coloured by tone when that setting is on, otherwise in the theme's accent. */
 @Composable
 fun PinyinText(pinyin: String, size: Int, weight: FontWeight? = null) {
-    if (LocalToneColors.current) Text(ToneColors.colorize(pinyin, LocalKb.current.dark), fontSize = size.sp, fontWeight = weight)
-    else Text(pinyin, fontSize = size.sp, color = MaterialTheme.colorScheme.primary, fontWeight = weight)
+    val kb = LocalKb.current
+    if (LocalToneColors.current) Text(
+        ToneColors.colorize(pinyin, kb.dark),
+        fontSize = size.sp,
+        fontWeight = weight,
+        color = kb.label.copy(alpha = 0.72f),
+    ) else Text(pinyin, fontSize = size.sp, color = kb.accent, fontWeight = weight)
 }
 
-/** Briefly shown after an autocorrect, sliding in: "teh → the". Tap to undo. */
+/** Briefly shown after an autocorrect, sliding in: "teh → the · tap to undo". */
 @Composable
 private fun CorrectionBar(correction: Pair<String, String>, onUndo: () -> Unit) {
     val kb = LocalKb.current
     var shown by remember(correction) { mutableStateOf(false) }
     LaunchedEffect(correction) { shown = true }
-    Box(Modifier.fillMaxWidth().height(44.dp).background(kb.toolbar), contentAlignment = Alignment.Center) {
-        androidx.compose.animation.AnimatedVisibility(
-            visible = shown,
-            enter = fadeIn(tween(160)) + slideInVertically(tween(160)) { it / 2 },
-        ) {
-            Row(
-                Modifier.clip(RoundedCornerShape(17.dp)).background(kb.key).clickable(onClick = onUndo)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    val pillShape = RoundedCornerShape(999.dp)
+    RibbonChrome {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = shown,
+                enter = fadeIn(tween(160)) + slideInVertically(tween(160)) { it / 2 },
             ) {
-                Text(correction.first, fontSize = 16.sp, color = kb.label.copy(alpha = 0.6f))
-                Text("  →  ", fontSize = 16.sp, color = kb.accent)
-                Text(correction.second, fontSize = 16.sp, color = kb.label, fontWeight = FontWeight.SemiBold)
-                Text("   tap to undo", fontSize = 12.sp, color = kb.label.copy(alpha = 0.5f))
+                Row(
+                    Modifier
+                        .height(34.dp)
+                        .clip(pillShape)
+                        .background(kb.key)
+                        .border(0.5.dp, kb.hairline, pillShape)
+                        .clickable(onClick = onUndo)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Undo, null, Modifier.size(15.dp), tint = kb.accent)
+                    Text(correction.first, fontSize = 14.sp, color = kb.label.copy(alpha = 0.58f))
+                    Text("→", fontSize = 14.sp, color = kb.accent)
+                    Text(correction.second, fontSize = 14.sp, color = kb.label, fontWeight = FontWeight.SemiBold)
+                    Text("· tap to undo", fontSize = 12.sp, color = kb.label.copy(alpha = 0.52f))
+                }
             }
         }
     }
 }
 
-/** A compact tappable icon (smaller than a standard button). */
+/** Clean 38dp icon button on cards (Read aloud, Save). */
 @Composable
-private fun SmallIcon(icon: ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun CardActionIcon(
+    icon: ImageVector,
+    description: String,
+    tint: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     Box(
-        Modifier.size(30.dp).clip(RoundedCornerShape(15.dp)).clickable(enabled = enabled, onClick = onClick),
+        Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) }
+    ) {
+        Icon(icon, description, Modifier.size(19.dp), tint = tint)
+    }
 }

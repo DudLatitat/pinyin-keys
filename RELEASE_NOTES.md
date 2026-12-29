@@ -4,6 +4,22 @@ A personal Android keyboard that shows Chinese and pinyin for the English you ty
 Pinyin Keys in the system keyboard settings. Add an API key in the Pinyin Keys app
 (DeepSeek via OpenRouter, OpenAI, Google Gemini, Qwen, or any OpenAI-compatible relay).
 
+## New in 1.12.2
+- **Overhauled top ribbon & Tools drawer:** Replaced the crowded row of circular icons
+  and single-character Hanzi shortcuts with a calm, unified `48dp` hairline ribbon: a
+  frameless **Tools** grid button opening a clean 2-row labeled drawer (Mode, Tone,
+  Explain, Clipboard, Text edit, One-handed, Undo, Settings), a single clear contextual
+  action pill (`Translate`, `Insert`, `Practice`, or `Hint`), and frameless quick utility
+  icons on the right.
+- **Polished sculpted keyboard & vector icons:** Upgraded Shift, Caps Lock, Backspace,
+  Enter/Send/Search/Done, and Text Edit arrows to crisp Material vector icons; added
+  subtle sculpted keycap depth (`0.5dp` rim + `1dp` bottom bevel), a cleaner stacked
+  `En / 中` key, and a signature accent Enter key.
+- **Card, clipboard & glide polish:** Fixed pinyin punctuation contrast on dark themes,
+  styled translation cards with crisp `0.5dp` borders and larger action buttons, ensured
+  the Clipboard panel always shows your current live copy even when persistent history is
+  off, and prevented slow-start glides from accidentally triggering digit alternates.
+
 ## New in 1.12.1
 - **Fixed autocorrect across all apps:** Apps that set `TYPE_TEXT_FLAG_NO_SUGGESTIONS`
   or `TYPE_TEXT_VARIATION_FILTER` (common in chat apps, web inputs, and search boxes)
