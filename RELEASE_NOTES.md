@@ -4,6 +4,15 @@ A personal Android keyboard that shows Chinese and pinyin for the English you ty
 Pinyin Keys in the system keyboard settings. Add an API key in the Pinyin Keys app
 (DeepSeek via OpenRouter, OpenAI, Google Gemini, Qwen, or any OpenAI-compatible relay).
 
+## New in 1.12.1
+- **Fixed autocorrect across all apps:** Apps that set `TYPE_TEXT_FLAG_NO_SUGGESTIONS`
+  or `TYPE_TEXT_VARIATION_FILTER` (common in chat apps, web inputs, and search boxes)
+  now keep full English autocorrect and suggestions working again, while passwords,
+  incognito fields, emails, URLs, and numeric fields remain protected.
+- **Spacious top ribbon:** Restored even full-width spacing across the toolbar so icons
+  are no longer bunched together in the center, falling back to comfortably spaced
+  horizontal scrolling (`10dp` gaps) only on narrow cover screens.
+
 ## New in 1.12.0
 - **Provider-agnostic translation API (no Anthropic/Claude required):** Choose from
   DeepSeek-Flash (US / OpenRouter), OpenAI (GPT-4.1 Nano), Google Gemini (2.5 Flash-Lite),

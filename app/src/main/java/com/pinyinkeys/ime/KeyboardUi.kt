@@ -416,18 +416,42 @@ private fun Toolbar(
     val kb = LocalKb.current
     val loading = assist is AssistState.Loading || practice is PracticeState.Loading ||
         (assist is AssistState.Result && !assist.complete)
-    // Horizontally scrollable when crowded (e.g. narrow foldable cover screen),
-    // and cleanly spaced without edge clipping on standard phones.
+    // Spread evenly with generous breathing room when everything fits; on narrow screens
+    // (e.g. a cover screen with Insert + Undo), scroll horizontally with comfortable 10dp gaps.
     val showInsert = mode == Mode.Assist && assist is AssistState.Result && assist.complete
-    BoxWithConstraints(Modifier.fillMaxWidth().height(48.dp).background(kb.toolbar)) {
-        Row(
+    val showHint = mode == Mode.Practice && practice is PracticeState.Active && !practice.done
+    val iconCount = (if (showPasteChip) 1 else 0) +
+        (if (!sensitive) {
+            2 + (if (mode == Mode.Assist && !loading && !showInsert) 2 else 0)
+        } else 0) +
+        (if (canUndo) 1 else 0) +
+        (if (!sensitive || clipboardAllowed) 1 else 0) +
+        (if (clipboardAllowed) 1 else 0) +
+        2 // Edit + Settings
+    val neededWidth = (iconCount * 44).dp + (if (showInsert) 76.dp else 0.dp) + (if (showHint) 68.dp else 0.dp) + 16.dp
+
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(48.dp).background(kb.toolbar),
+        contentAlignment = Alignment.Center,
+    ) {
+        val barWidth = minOf(maxWidth, 640.dp)
+        val scrollable = neededWidth > barWidth
+        val rowMod = if (scrollable) {
             Modifier
+                .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .widthIn(min = maxWidth)
                 .height(48.dp)
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 12.dp)
+        } else {
+            Modifier
+                .width(barWidth)
+                .height(48.dp)
+                .padding(horizontal = 8.dp)
+        }
+        Row(
+            rowMod,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = if (scrollable) Arrangement.spacedBy(10.dp) else Arrangement.SpaceEvenly,
         ) {
             // Something was just copied: offer it.
             if (showPasteChip) IconPill(Icons.Outlined.ContentPasteGo, "Paste", true, onClick = onPasteChip)
@@ -452,13 +476,13 @@ private fun Toolbar(
                         onClick = onStartPractice,
                     )
                 }
-                if (mode == Mode.Assist && !loading) {
-                    // Hide 解 while Insert is active so the toolbar never clips the right-most icons.
-                    if (!showInsert) IconPill("解", "Explain copied Chinese", false, onClick = onExplain)
+                if (mode == Mode.Assist && !loading && !showInsert) {
+                    // Hide 解 and 随 while Insert is active so the bar stays spacious and unclipped.
+                    IconPill("解", "Explain copied Chinese", false, onClick = onExplain)
                     IconPill(tone.icon, "Tone: ${tone.label}", tone != com.pinyinkeys.ime.translate.Tone.Casual, onClick = onTogglePolite)
                 }
                 if (showInsert) Pill("Insert", accent = true, onClick = onInsertChinese)
-                if (mode == Mode.Practice && practice is PracticeState.Active && !practice.done) Pill("Hint", onClick = onHint)
+                if (showHint) Pill("Hint", onClick = onHint)
             }
             // ↶ undoes the last thing typed, pasted, inserted or corrected.
             if (canUndo) IconPill(Icons.AutoMirrored.Outlined.Undo, "Undo", false, onClick = onUndo)

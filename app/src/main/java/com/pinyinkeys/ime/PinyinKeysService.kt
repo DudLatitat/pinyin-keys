@@ -758,17 +758,17 @@ class PinyinKeysService : InputMethodService(),
 
     // --- Suggestions and autocorrect (English) ---
 
-    /** No suggestions, autocorrect or learning in passwords, emails, web addresses, filters, or no-suggestion fields. */
+    /** No suggestions, autocorrect or learning in passwords, emails, web addresses, or numbers. */
     internal fun suggestionsAllowed(): Boolean {
         if (sensitiveField.value || chinese.value) return false
         val type = currentInputEditorInfo?.inputType ?: return false
         if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
-        if (type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0) return false
+        // Note: many real apps (chat apps, web inputs, search boxes) set TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        // just to disable red spellcheck underlines; like Gboard, we still allow typing autocorrect there.
         val v = type and InputType.TYPE_MASK_VARIATION
         return v != InputType.TYPE_TEXT_VARIATION_URI &&
             v != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS &&
-            v != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS &&
-            v != InputType.TYPE_TEXT_VARIATION_FILTER
+            v != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
     }
 
     internal var suggestJob: Job? = null
