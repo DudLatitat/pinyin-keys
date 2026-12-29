@@ -383,7 +383,8 @@ val EMOJI_TABS: List<Emoji.Category> =
     listOf(Emoji.Category("🕘", "Recent", emptyList())) + Emoji.categories
 
 /**
- * Top bar while the emoji panel is open (replaces the toolbar with unified 48dp height).
+ * Top bar while the emoji / emoticons panel is open (unified 48dp height).
+ * Includes a persistent ":-)" / "😀" pill toggle so Emoticons are always 1 tap away.
  */
 @Composable
 fun EmojiHeader(
@@ -392,15 +393,77 @@ fun EmojiHeader(
     onClose: () -> Unit,
     onBackspace: () -> Unit,
     onSearch: () -> Unit = {},
+    emoticonMode: Boolean = false,
+    onToggleEmoticons: () -> Unit = {},
+    emoticonTab: Int = 0,
+    onSelectEmoticonTab: (Int) -> Unit = {},
 ) {
+    val kb = LocalKb.current
     RibbonChrome {
         RibbonIconButton(Icons.Outlined.Keyboard, "Keyboard", onClick = onClose)
-        RibbonIconButton(Icons.Outlined.Search, "Search emoji", onClick = onSearch)
+        if (!emoticonMode) {
+            RibbonIconButton(Icons.Outlined.Search, "Search emoji", onClick = onSearch)
+        }
         RibbonDivider()
-        LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            itemsIndexed(EMOJI_TABS) { i, c ->
-                EmojiTabButton(c.icon, c.name, active = i == selected) { onSelect(i) }
+        if (emoticonMode) {
+            LazyRow(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                itemsIndexed(Emoji.emoticons) { i, cat ->
+                    val active = i == emoticonTab
+                    val pillShape = RoundedCornerShape(999.dp)
+                    Box(
+                        Modifier
+                            .height(32.dp)
+                            .clip(pillShape)
+                            .background(if (active) kb.accentMuted else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable { onSelectEmoticonTab(i) }
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            cat.name,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (active) kb.accent else kb.label.copy(alpha = 0.72f),
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
+        } else {
+            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(EMOJI_TABS) { i, c ->
+                    EmojiTabButton(c.icon, c.name, active = i == selected) { onSelect(i) }
+                }
+            }
+        }
+        RibbonDivider()
+        // Dedicated toggle pill between Emoji and Emoticons (always visible above the fold).
+        val toggleShape = RoundedCornerShape(999.dp)
+        Box(
+            Modifier
+                .height(32.dp)
+                .clip(toggleShape)
+                .background(if (emoticonMode) kb.accentMuted else kb.key)
+                .border(
+                    0.5.dp,
+                    if (emoticonMode) kb.accent.copy(alpha = 0.55f) else kb.hairline,
+                    toggleShape,
+                )
+                .semantics { contentDescription = if (emoticonMode) "Emoji" else "Emoticons" }
+                .clickable(onClick = onToggleEmoticons)
+                .padding(horizontal = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (emoticonMode) "😀" else ":-)",
+                fontSize = if (emoticonMode) 16.sp else 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (emoticonMode) kb.accent else kb.label.copy(alpha = 0.88f),
+            )
         }
         RibbonIconButton(Icons.AutoMirrored.Outlined.Backspace, "Delete", onClick = onBackspace)
     }
@@ -453,12 +516,18 @@ fun EmojiSearchBar(query: String, onEmoji: (String) -> Unit, onClose: () -> Unit
     }
 }
 
-/** Big emoji grid (8 per row on a phone), filling the key area. */
+/**
+ * Big emoji grid (8 per row on a phone), filling the key area.
+ * The "Recent" tab freezes its displayed order while you stay on it so tapping an emoji
+ * repeatedly never shifts other emoji underneath your finger; switching tabs or reopening
+ * the emoji panel refreshes the order.
+ */
 @Composable
 fun EmojiGrid(selected: Int, recent: List<String>, onEmoji: (String) -> Unit) {
     val kb = LocalKb.current
     val tab = EMOJI_TABS[selected.coerceIn(0, EMOJI_TABS.lastIndex)]
-    val items = if (tab.name == "Recent") recent else tab.items
+    val frozenRecent = remember(selected) { recent }
+    val items = if (tab.name == "Recent") frozenRecent else tab.items
     Box(Modifier.fillMaxWidth().height(PANEL_HEIGHT)) {
         if (items.isEmpty()) {
             Text(
@@ -474,6 +543,48 @@ fun EmojiGrid(selected: Int, recent: List<String>, onEmoji: (String) -> Unit) {
     }
 }
 
+/** Tactile grid of classic text emoticons and kaomoji, sized so wide faces never clip. */
+@Composable
+fun EmoticonGrid(selected: Int, onEmoticon: (String) -> Unit) {
+    val kb = LocalKb.current
+    val view = LocalView.current
+    val feedback = LocalFeedback.current
+    val cat = Emoji.emoticons[selected.coerceIn(0, Emoji.emoticons.lastIndex)]
+    val columns = if (cat.compact) GridCells.Fixed(4) else GridCells.Fixed(2)
+    val cellShape = RoundedCornerShape(10.dp)
+    LazyVerticalGrid(
+        columns = columns,
+        modifier = Modifier.fillMaxWidth().height(PANEL_HEIGHT).padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(cat.items, key = { it }) { face ->
+            Box(
+                Modifier
+                    .height(46.dp)
+                    .clip(cellShape)
+                    .background(kb.key)
+                    .border(0.5.dp, kb.hairline, cellShape)
+                    .clickable {
+                        keyTap(view, feedback)
+                        onEmoticon(face)
+                    }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    face,
+                    fontSize = if (cat.compact) 15.sp else 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = kb.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 /**
  * One emoji. Tap: type it once. Hold: type it, then keep repeating until you let go.
  * Scrolling the grid cancels the press, so swiping doesn't type anything.
@@ -482,6 +593,8 @@ fun EmojiGrid(selected: Int, recent: List<String>, onEmoji: (String) -> Unit) {
 private fun EmojiCell(e: String, onEmoji: (String) -> Unit) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val latest by androidx.compose.runtime.rememberUpdatedState(onEmoji)
+    val view = LocalView.current
+    val latestFeedback by androidx.compose.runtime.rememberUpdatedState(LocalFeedback.current)
     Box(
         Modifier.height(48.dp).pointerInput(e) {
             awaitEachGesture {
@@ -491,13 +604,17 @@ private fun EmojiCell(e: String, onEmoji: (String) -> Unit) {
                     delay(400)
                     held = true
                     while (true) {
+                        keyTap(view, latestFeedback)
                         latest(e)
                         delay(90)
                     }
                 }
                 val up = waitForUpOrCancellation()
                 repeat.cancel()
-                if (up != null && !held) latest(e) // a normal tap
+                if (up != null && !held) {
+                    keyTap(view, latestFeedback)
+                    latest(e) // a normal tap
+                }
             }
         },
         contentAlignment = Alignment.Center,

@@ -4,6 +4,23 @@ A personal Android keyboard that shows Chinese and pinyin for the English you ty
 Pinyin Keys in the system keyboard settings. Add an API key in the Pinyin Keys app
 (DeepSeek via OpenRouter, OpenAI, Google Gemini, Qwen, or any OpenAI-compatible relay).
 
+## New in 1.12.3
+- **Clipboard & Paste everywhere:** Clipboard panel and the one-tap Paste chip now stay
+  available in every field, including password, API key, and numeric OTP fields (sensitive
+  copies marked `IS_SENSITIVE` stay strictly in-memory with a masked `"Copied secret"`
+  preview and are never written to disk history).
+- **Fixed screenshot & text paste errors:** Explicitly grants temporary URI read
+  permission to the receiving app before `commitContent` (eliminating `"Couldn't load the
+  selected attachment"` errors), and fixes a race where a recent screenshot could hijack a
+  newer copied-text Paste chip.
+- **Auto-copy verification codes from notifications (opt-in):** Enable in **Settings →
+  Clipboard** to extract 2FA / OTP codes (English and Chinese) locally on-device, show a
+  one-tap `Code: 123456` ribbon pill in any field, and copy them marked `IS_SENSITIVE`.
+- **Emoji fixes & Emoticons menu:** Froze the Emoji `Recent` grid during a session so
+  repeated taps never jump underneath your finger, upgraded Backspace to full Unicode
+  grapheme-cluster deletion (no more `"?"` fragments on multi-unit emoji), and added a
+  **`:-)` Emoticons** section with 7 categories right inside the Emoji header.
+
 ## New in 1.12.2
 - **Overhauled top ribbon & Tools drawer:** Replaced the crowded row of circular icons
   and single-character Hanzi shortcuts with a calm, unified `48dp` hairline ribbon: a

@@ -218,7 +218,7 @@ internal fun PinyinKeysService.explainCopied() {
     if (assistState.value is AssistState.Loading && now - lastTranslateTapAt < 600) return
     lastTranslateTapAt = now
     // Always prefer the live system clipboard when user explicitly taps Explain.
-    val text = readClipboard() ?: latestClip?.takeIf { !Clips.isImage(it) }
+    val text = readClipboard() ?: latestClip.value?.takeIf { !Clips.isImage(it) }
     if (text.isNullOrBlank() || onlyHan(text).isEmpty()) {
         assistState.value = AssistState.Error("Copy a Chinese message first, then tap Explain.")
         return

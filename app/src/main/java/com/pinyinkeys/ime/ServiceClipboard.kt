@@ -1,39 +1,10 @@
 package com.pinyinkeys.ime
 
 import android.content.Intent
-import android.inputmethodservice.InputMethodService
-import android.text.InputType
-import android.view.KeyEvent
-import android.view.View
-import android.view.inputmethod.EditorInfo
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import com.pinyinkeys.ime.translate.Sentence
-import com.pinyinkeys.ime.translate.Chunk
-import com.pinyinkeys.ime.saved.AppDatabase
-import com.pinyinkeys.ime.saved.SavedSentence
-import com.pinyinkeys.ime.translate.SentenceDetails
-import com.pinyinkeys.ime.translate.TranslationService
-import android.util.Log
-import android.view.inputmethod.ExtractedTextRequest
 import androidx.lifecycle.lifecycleScope
-import com.pinyinkeys.ime.translate.TranslationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.platform.ComposeView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
-import androidx.savedstate.SavedStateRegistry
-import androidx.savedstate.SavedStateRegistryController
-import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 
 // Emoji panel, clipboard history, Paste button and screenshots.
 // Part of PinyinKeysService, split out to keep files short: these are "extension
@@ -49,11 +20,10 @@ internal fun PinyinKeysService.typeEmoji(e: String) {
 
 /**
  * Reads the current clipboard text. Only called when the user opens the clipboard
- * panel (an explicit action), never in the background. Android lets the keyboard
- * that's currently in use read the clipboard.
+ * panel or taps Explain (explicit actions). Available in every field so passwords,
+ * API keys, and OTP codes can always be pasted.
  */
 internal fun PinyinKeysService.readClipboard(): String? {
-    if (clipBlocked) return null
     val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return null
     val clip = cm.primaryClip ?: return null
     if (clip.itemCount == 0) return null
@@ -64,7 +34,7 @@ internal fun PinyinKeysService.pasteText(text: String) {
     if (composing.value.isNotEmpty()) commitFirstCandidate()
     clearAssist()
     markOwnEdit()
-    if (rawKeyField) sendRaw(text)  // terminals take key presses
+    if (rawKeyField) sendRaw(text) // terminals take key presses
     else currentInputConnection?.commitText(text, 1)
     showPasteChip.value = false
     currentWord = ""
@@ -85,46 +55,56 @@ internal fun PinyinKeysService.pasteEntry(entry: String) {
         return
     }
     val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.clips", file)
+    // Explicitly grant temporary read permission to the receiving app before commitContent,
+    // so apps that open the URI asynchronously (WebViews, Compose ReceiveContent, etc.)
+    // don't fail with SecurityException ("Couldn't load the selected attachment").
+    val targetPkg = info.packageName
+    if (!targetPkg.isNullOrBlank()) {
+        runCatching { grantUriPermission(targetPkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
     val content = androidx.core.view.inputmethod.InputContentInfoCompat(
         uri, android.content.ClipDescription("image", arrayOf("image/png")), null,
     )
-    androidx.core.view.inputmethod.InputConnectionCompat.commitContent(
+    val ok = androidx.core.view.inputmethod.InputConnectionCompat.commitContent(
         currentInputConnection ?: return, info, content,
         androidx.core.view.inputmethod.InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null,
     )
+    if (!ok) toast("This app couldn't attach that image.")
 }
 
-/** Is the current clip marked sensitive (passwords etc.)? Android 13+ sets this flag. */
+/** Is the current clip marked sensitive (passwords / OTPs)? Android 13+ sets this flag. */
 internal fun PinyinKeysService.isSensitiveClip(desc: android.content.ClipDescription): Boolean =
     desc.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
 
 /**
  * A new copy happened: offer it briefly with the Paste chip (in memory only by default).
- * Only persists to encrypted clipboard history when the user opted in via Settings.
- * Skips sensitive clips, password fields, and numeric (OTP/PIN) fields.
+ * Sensitive clips (e.g. copied API keys or passwords) are still offered in memory with a
+ * masked preview ("Copied secret") and NEVER persisted to disk history.
  */
 internal fun PinyinKeysService.onClipChanged() {
-    if (clipBlocked) return
     val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return
     val desc = cm.primaryClipDescription ?: return
-    if (isSensitiveClip(desc)) return
+    val sensitive = isSensitiveClip(desc)
     lastSeenClipTime = desc.timestamp
     val clip = cm.primaryClip ?: return
     if (clip.itemCount == 0) return
     val item = clip.getItemAt(0)
+    // Immediately clear any older pending screenshot so a fresh text copy is never hijacked.
+    pendingScreenshot.value = null
     lifecycleScope.launch {
-        val saveHistory = withContext(Dispatchers.IO) { Settings(this@onClipChanged).saveClipboardHistory }
+        val saveHistory = !sensitive && withContext(Dispatchers.IO) { Settings(this@onClipChanged).saveClipboardHistory }
         val entry = withContext(Dispatchers.IO) {
             val uri = item.uri
             if (uri != null && (0 until desc.mimeTypeCount).any { desc.getMimeType(it).startsWith("image/") }) {
-                if (saveHistory) saveImage(uri) else null
+                saveImage(uri)
             } else {
                 item.coerceToText(this@onClipChanged)?.toString()
                     ?.takeIf { it.isNotBlank() && it.length <= 5000 }
             }
         } ?: return@launch
-        latestClip = entry
-        pendingScreenshot = null
+        latestClip.value = entry
+        latestClipSensitive.value = sensitive
+        pendingScreenshot.value = null
         if (saveHistory) updateHistory(listOf(entry) + clipHistory.value)
         showPasteChip.value = true
     }
@@ -136,6 +116,7 @@ internal fun PinyinKeysService.saveImage(uri: android.net.Uri): String? = runCat
     val out = java.io.File(Clips.dir(this), name)
     val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
     contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
     while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
     val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
@@ -152,50 +133,61 @@ internal fun PinyinKeysService.saveImage(uri: android.net.Uri): String? = runCat
 /** On keyboard open: catch a copy made while the keyboard wasn't running. */
 internal fun PinyinKeysService.checkRecentCopy() {
     showPasteChip.value = false
-    if (clipBlocked) return
     val cm = getSystemService(android.content.ClipboardManager::class.java) ?: return
     val desc = cm.primaryClipDescription ?: return
-    if (isSensitiveClip(desc) || System.currentTimeMillis() - desc.timestamp >= 60_000) return
+    if (System.currentTimeMillis() - desc.timestamp >= 60_000) return
     when {
-        // A copy made while the keyboard wasn't running: save it and offer it.
+        // A copy made while the keyboard wasn't running: load and offer it.
         desc.timestamp != lastSeenClipTime -> onClipChanged()
-        // Seen before but not pasted yet (the keyboard closed and reopened, e.g. after
-        // switching apps): offer it again.
-        desc.timestamp != pastedClipTime && latestClip != null -> showPasteChip.value = true
+        // Seen before but not pasted yet (e.g. switched apps): offer it again.
+        desc.timestamp != pastedClipTime && latestClip.value != null -> {
+            pendingScreenshot.value = null
+            showPasteChip.value = true
+        }
     }
 }
 
 internal fun PinyinKeysService.pasteFromChip() {
     showPasteChip.value = false
-    val shot = pendingScreenshot
+    val shot = pendingScreenshot.value
     pastedClipTime = lastSeenClipTime
     if (shot != null) {
-        pendingScreenshot = null
+        pendingScreenshot.value = null
         pastedScreenshot = shot
-        // Copy the screenshot now (the user asked to paste it), keep it in the history.
+        // Copy the screenshot now (the user asked to paste it); persist in history only if opted in.
         lifecycleScope.launch {
+            val saveHistory = withContext(Dispatchers.IO) { Settings(this@pasteFromChip).saveClipboardHistory }
             val entry = withContext(Dispatchers.IO) { saveImage(shot) }
             if (entry == null) { toast("Couldn't read that screenshot."); return@launch }
-            updateHistory(listOf(entry) + clipHistory.value)
+            if (saveHistory) updateHistory(listOf(entry) + clipHistory.value)
             pasteEntry(entry)
         }
         return
     }
-    latestClip?.let(this::pasteEntry)
+    latestClip.value?.let(this::pasteEntry)
+}
+
+/** Pastes the active notification OTP code and clears it immediately from memory. */
+internal fun PinyinKeysService.pasteOtpCode(code: String) {
+    OtpStore.clear()
+    // Mark current clipboard as already pasted if the listener also copied it.
+    pastedClipTime = lastSeenClipTime
+    showPasteChip.value = false
+    pasteText(code)
 }
 
 /** If enabled, offer a screenshot taken in the last two minutes (each one only once). */
 internal fun PinyinKeysService.checkRecentScreenshot() {
-    if (clipBlocked) return
     lifecycleScope.launch {
         val uri = withContext(Dispatchers.IO) {
             if (!Settings(this@checkRecentScreenshot).suggestScreenshots) null
             else Screenshots.recent(this@checkRecentScreenshot)
         } ?: return@launch
-        // Offered until pasted (it's only ever a minute or two old).
+        // Offered until pasted; never hijack a newer text/clipboard copy already on the bar!
         if (uri == pastedScreenshot) return@launch
+        if (showPasteChip.value && pendingScreenshot.value == null) return@launch
         offeredScreenshot = uri
-        pendingScreenshot = uri
+        pendingScreenshot.value = uri
         showPasteChip.value = true
     }
 }

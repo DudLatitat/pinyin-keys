@@ -71,6 +71,7 @@ import androidx.compose.material.icons.outlined.KeyboardCapslock
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowLeft
 import androidx.compose.material.icons.outlined.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.School
@@ -275,6 +276,8 @@ fun KeyboardUi(
     showPasteChip: Boolean,
     onPasteChip: () -> Unit,
     pastePreview: String?,
+    otpCode: String? = null,
+    onPasteOtp: (String) -> Unit = {},
     suggestions: List<String>,
     wordHint: WordHint? = null,
     onHintEmoji: (String) -> Unit = {},
@@ -319,11 +322,13 @@ fun KeyboardUi(
     if (panelShown != Panel.Emoji && emojiQuery != null) emojiQuery = null
     val togglePanel: (Panel) -> Unit = { p -> panelShown = if (panelShown == p) Panel.Keys else p }
     var emojiTab by remember { mutableStateOf(1) }
+    var emoticonMode by remember { mutableStateOf(false) }
+    var emoticonTab by remember { mutableStateOf(0) }
 
     // 0 = letters, 1 and 2 = symbol pages.
     var page by remember { mutableStateOf(0) }
     // A new text box always starts on the letters, with no panel open (like other keyboards).
-    LaunchedEffect(fieldId) { page = 0; panelShown = Panel.Keys; emojiQuery = null }
+    LaunchedEffect(fieldId) { page = 0; panelShown = Panel.Keys; emojiQuery = null; emoticonMode = false }
     val kb = THEMES[theme] ?: if (isSystemInDarkTheme()) DarkKb else LightKb
     // Card text colors follow the theme; pinyin uses the theme's accent color.
     val colors = if (kb.dark) darkColorScheme(
@@ -350,12 +355,27 @@ fun KeyboardUi(
                     panelShown == Panel.Emoji && emojiQuery != null ->
                         EmojiSearchBar(emojiQuery ?: "", onEmoji, onClose = { emojiQuery = null })
                     panelShown == Panel.Emoji ->
-                        EmojiHeader(emojiTab, { emojiTab = it }, close, onBackspace, onSearch = { emojiQuery = "" })
+                        EmojiHeader(
+                            selected = emojiTab,
+                            onSelect = { emojiTab = it },
+                            onClose = close,
+                            onBackspace = onBackspace,
+                            onSearch = { emojiQuery = "" },
+                            emoticonMode = emoticonMode,
+                            onToggleEmoticons = {
+                                emoticonMode = !emoticonMode
+                                if (emoticonMode) emojiQuery = null
+                            },
+                            emoticonTab = emoticonTab,
+                            onSelectEmoticonTab = { emoticonTab = it },
+                        )
                     panelShown == Panel.Clipboard && clipboardAllowed ->
                         ClipboardHeader(close, onClearClipHistory)
                     panelShown == Panel.Edit -> EditHeader(close)
                     !toolsForced && !sensitive && correction != null ->
                         CorrectionBar(correction, onUndoCorrection)
+                    !toolsForced && otpCode != null && assist is AssistState.Idle ->
+                        OtpBar(otpCode, onShowTools) { onPasteOtp(otpCode) }
                     !toolsForced && clipboardAllowed && showPasteChip && pastePreview != null &&
                         assist is AssistState.Idle ->
                         PasteBar(pastePreview, onShowTools, onPasteChip)
@@ -442,7 +462,8 @@ fun KeyboardUi(
                         0, {}, Shift.Off, {}, false, {}, { t -> emojiQuery = (emojiQuery ?: "") + t.lowercase() },
                         { emojiQuery = (emojiQuery ?: "").dropLast(1) }, { emojiQuery = null }, null, onSwitchKeyboard,
                         {}, {}, {}, showNumberRow = false,
-                    ) else EmojiGrid(emojiTab, recentEmoji, onEmoji)
+                    ) else if (emoticonMode) EmoticonGrid(emoticonTab, onText)
+                    else EmojiGrid(emojiTab, recentEmoji, onEmoji)
                     // No clipboard or editing panel in password fields.
                     Panel.Clipboard -> if (!clipboardAllowed) letterKeys()
                         else {
@@ -604,7 +625,7 @@ private fun Toolbar(
                 onClick = onUndo,
             )
         }
-        if (!sensitive || clipboardAllowed) {
+        if (!sensitive) {
             RibbonIconButton(
                 icon = Icons.Outlined.EmojiEmotions,
                 description = "Emoji",
@@ -620,7 +641,7 @@ private fun Toolbar(
                 onClick = { onPanel(Panel.Clipboard) },
             )
         }
-        if (sensitive && !clipboardAllowed) {
+        if (sensitive) {
             RibbonIconButton(
                 icon = Icons.Outlined.Edit,
                 description = "Edit",
@@ -1680,6 +1701,40 @@ private fun SuggestionBar(
             Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)).clickable { onHintEmoji(hint.emoji) },
             contentAlignment = Alignment.Center,
         ) { Text(hint.emoji, fontSize = 21.sp) }
+    }
+}
+
+/** One-tap verification code chip extracted on-device from an incoming notification. */
+@Composable
+private fun OtpBar(code: String, onTools: () -> Unit, onPaste: () -> Unit) {
+    val kb = LocalKb.current
+    val pillShape = RoundedCornerShape(999.dp)
+    RibbonChrome {
+        ToolsButton(onTools)
+        RibbonDivider()
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Row(
+                Modifier
+                    .height(34.dp)
+                    .clip(pillShape)
+                    .background(kb.accent)
+                    .clickable(onClick = onPaste)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val fg = onAccentColor(kb.accent)
+                Icon(Icons.Outlined.Lock, null, Modifier.size(15.dp), tint = fg)
+                Text(
+                    "Code: $code",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fg,
+                    maxLines = 1,
+                )
+            }
+        }
+        Spacer(Modifier.width(40.dp))
     }
 }
 

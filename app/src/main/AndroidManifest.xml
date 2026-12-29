@@ -51,6 +51,17 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+        <!-- Optional, opt-in listener that extracts 2FA verification codes on-device when enabled
+             by the user in Settings -> Clipboard and Android Notification Access. -->
+        <service
+            android:name=".OtpNotificationListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <!-- Lets a pasted image be handed to the other app with a temporary read grant. -->
         <provider
             android:name="androidx.core.content.FileProvider"

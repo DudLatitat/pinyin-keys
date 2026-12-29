@@ -152,6 +152,11 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("suggest_screenshots", false)
         set(v) = prefs.edit().putBoolean("suggest_screenshots", v).apply()
 
+    /** Extract 2FA/OTP codes from notifications on-device and offer one-tap paste (opt-in). */
+    var autoCopyCodes: Boolean
+        get() = prefs.getBoolean("auto_copy_codes", false)
+        set(v) = prefs.edit().putBoolean("auto_copy_codes", v).apply()
+
     /** Fix obvious typos when space is pressed. On by default. */
     var autocorrect: Boolean
         get() = prefs.getBoolean("autocorrect", true)

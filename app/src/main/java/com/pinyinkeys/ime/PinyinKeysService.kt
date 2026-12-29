@@ -115,8 +115,8 @@ class PinyinKeysService : InputMethodService(),
     internal val numericField = mutableStateOf(false)
     /** Cached autocorrect toggle so per-keystroke paths don't hit Settings on the UI thread. */
     @Volatile internal var autocorrectOn = true
-    /** No clipboard in password fields (terminals excepted) or numeric OTP/PIN fields. */
-    internal val clipBlocked get() = (sensitiveField.value && !terminalField.value) || numericField.value
+    /** Clipboard and Paste stay available in every field (including passwords & OTP boxes). */
+    internal val clipBlocked get() = false
     internal var hasSelection = false
     internal var rawConnection: android.view.inputmethod.InputConnection? = null
     internal var recording: RecordingConnection? = null
@@ -255,15 +255,17 @@ class PinyinKeysService : InputMethodService(),
     /** The part of the translation still to type (Chinese characters only). */
     internal var guidedRemaining = ""
     /** A new screenshot waiting to be offered; it's only copied if Paste is tapped. */
-    internal var pendingScreenshot: android.net.Uri? = null
+    internal val pendingScreenshot = mutableStateOf<android.net.Uri?>(null)
     internal var offeredScreenshot: android.net.Uri? = null
     /** Notices new photos while the keyboard is open (only if screenshots are enabled). */
     internal val mediaObserver = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = checkRecentScreenshot()
     }
     internal var mediaObserverOn = false
-    /** The newest copy, offered by the Paste button. */
-    internal var latestClip: String? = null
+    /** The newest copy, offered by the Paste button (Compose state so preview never lags). */
+    internal val latestClip = mutableStateOf<String?>(null)
+    /** True when [latestClip] carries Android's IS_SENSITIVE flag (mask preview, never persist). */
+    internal val latestClipSensitive = mutableStateOf(false)
     internal var lastSeenClipTime = 0L
     internal val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener { onClipChanged() }
     internal val practiceState = mutableStateOf<PracticeState>(PracticeState.Idle)
@@ -352,6 +354,8 @@ class PinyinKeysService : InputMethodService(),
                     onClearClipHistory = { updateHistory(emptyList()) },
                     showPasteChip = showPasteChip.value,
                     pastePreview = pastePreview(),
+                    otpCode = OtpStore.activeCode(),
+                    onPasteOtp = this@PinyinKeysService::pasteOtpCode,
                     suggestions = suggestions.value,
                     wordHint = wordHint.value?.takeIf { it.first === suggestions.value }?.second,
                     onHintEmoji = ::pickHintEmoji,
@@ -706,20 +710,26 @@ class PinyinKeysService : InputMethodService(),
                 val wordStart = trimmed.lastIndexOfAny(charArrayOf(' ', '\n')) + 1
                 ic.deleteSurroundingText(maxOf(1, before.length - wordStart), 0)
             } else if (deleteWithKeyEvent) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-            else ic.deleteSurroundingText(1, 0)
+            else {
+                val before = ic.getTextBeforeCursor(32, 0)
+                val del = if (before.isNullOrEmpty()) 1 else Grapheme.lastClusterLength(before)
+                ic.deleteSurroundingText(del, 0)
+            }
             pendingCapsCheck = true
             mainHandler.removeCallbacks(capsAfterRepeat)
             mainHandler.postDelayed(capsAfterRepeat, 200)
             return
         }
-        // If text is selected, delete the selection; otherwise delete one character.
+        // If text is selected, delete the selection; otherwise delete one full grapheme cluster
+        // (so multi-unit emoji, flags, skin tones, and ZWJ sequences never split into "?").
         val selected = ic.getSelectedText(0)
         // Some apps (terminals, some games) don't show their text to keyboards, so there's
         // nothing "before the cursor" to delete: send a Delete key press instead.
-        deleteWithKeyEvent = selected.isNullOrEmpty() && ic.getTextBeforeCursor(1, 0).isNullOrEmpty()
+        val before = if (selected.isNullOrEmpty()) ic.getTextBeforeCursor(32, 0) else null
+        deleteWithKeyEvent = selected.isNullOrEmpty() && before.isNullOrEmpty()
         if (!selected.isNullOrEmpty()) ic.commitText("", 1)
         else if (deleteWithKeyEvent) sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-        else ic.deleteSurroundingText(1, 0)
+        else ic.deleteSurroundingText(Grapheme.lastClusterLength(before!!), 0)
         updateAutoCaps()
         // Backspaced into the end of an earlier word: pick it back up.
         if (currentWord.isEmpty()) recoverWord()
@@ -1223,12 +1233,13 @@ class PinyinKeysService : InputMethodService(),
         updateSuggestions()
     }
 
-    /** Short preview for the Paste button: start of the text, or "Image". */
+    /** Short preview for the Paste button: start of the text, "Copied secret", or "Image". */
     internal fun pastePreview(): String? = when {
-        pendingScreenshot != null -> "Screenshot"
-        latestClip == null -> null
-        Clips.isImage(latestClip!!) -> "Image"
-        else -> latestClip!!.replace('\n', ' ').take(28)
+        pendingScreenshot.value != null -> "Screenshot"
+        latestClip.value == null -> null
+        latestClipSensitive.value -> "Copied secret"
+        Clips.isImage(latestClip.value!!) -> "Image"
+        else -> latestClip.value!!.replace('\n', ' ').take(28)
     }
     internal var pendingCapsCheck = false
     /** After a held backspace is released, update auto-capitals once. */

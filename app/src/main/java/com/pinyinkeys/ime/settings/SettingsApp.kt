@@ -53,11 +53,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +71,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pinyinkeys.ime.OtpStore
 import com.pinyinkeys.ime.Screenshots
 import com.pinyinkeys.ime.Settings
 import com.pinyinkeys.ime.THEMES
@@ -161,9 +166,10 @@ private fun MenuPage(
     val look = settings.theme + if (settings.toneColors) " · Tone colours" else ""
     val learnedCount = settings.userWords.size + settings.learnedFixes.size + settings.preferredPicks.size
     val learnedSummary = if (learnedCount == 1) "1 word or fix" else "$learnedCount words and fixes"
-    val clipSummary = listOf(
+    val clipSummary = listOfNotNull(
         if (settings.saveClipboardHistory) "History on" else "History off",
-        if (settings.suggestScreenshots) "Screenshots on" else "Screenshots off",
+        if (settings.suggestScreenshots) "Screenshots on" else null,
+        if (settings.autoCopyCodes && OtpStore.hasPermission(activity)) "Codes on" else null,
     ).joinToString(" · ")
 
     Column {
@@ -725,6 +731,44 @@ private fun ClipboardPage(activity: ComponentActivity, settings: Settings) {
                 if (!on) { settings.suggestScreenshots = false; shots = false }
                 else if (Screenshots.hasPermission(activity)) { settings.suggestScreenshots = true; shots = true }
                 else askPhotos.launch(Screenshots.permission)
+            }
+            InsetDivider()
+            var hasNotifAccess by remember { mutableStateOf(OtpStore.hasPermission(activity)) }
+            var autoCodes by remember { mutableStateOf(settings.autoCopyCodes && hasNotifAccess) }
+            val lifecycleOwner = LocalLifecycleOwner.current
+            DisposableEffect(lifecycleOwner) {
+                val obs = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        val granted = OtpStore.hasPermission(activity)
+                        hasNotifAccess = granted
+                        autoCodes = settings.autoCopyCodes && granted
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(obs)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+            }
+            SwitchRow(
+                "Auto-copy codes from notifications",
+                if (!hasNotifAccess && settings.autoCopyCodes)
+                    "Enable Pinyin Keys in Android Notification Access to activate."
+                else "Detects 2FA verification codes on-device and offers a one-tap paste chip.",
+                autoCodes,
+            ) { on ->
+                if (!on) {
+                    settings.autoCopyCodes = false
+                    autoCodes = false
+                    OtpStore.clear()
+                } else {
+                    settings.autoCopyCodes = true
+                    if (OtpStore.hasPermission(activity)) {
+                        hasNotifAccess = true
+                        autoCodes = true
+                    } else {
+                        runCatching {
+                            activity.startActivity(Intent(SystemSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }
+                    }
+                }
             }
         }
     }
