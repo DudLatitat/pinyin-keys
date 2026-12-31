@@ -265,6 +265,7 @@ fun KeyboardUi(
     onCandidate: (Candidate) -> Unit,
     recentEmoji: List<String>,
     onEmoji: (String) -> Unit,
+    onEmojiBurst: (String, Int) -> Unit = { e, n -> repeat(n) { onEmoji(e) } },
     readClipboard: () -> String?,
     pinnedClips: List<String>,
     clipHistory: List<String>,
@@ -463,7 +464,7 @@ fun KeyboardUi(
                         { emojiQuery = (emojiQuery ?: "").dropLast(1) }, { emojiQuery = null }, null, onSwitchKeyboard,
                         {}, {}, {}, showNumberRow = false,
                     ) else if (emoticonMode) EmoticonGrid(emoticonTab, onText)
-                    else EmojiGrid(emojiTab, recentEmoji, onEmoji)
+                    else EmojiGrid(emojiTab, recentEmoji, onEmoji, onEmojiBurst)
                     // No clipboard or editing panel in password fields.
                     Panel.Clipboard -> if (!clipboardAllowed) letterKeys()
                         else {

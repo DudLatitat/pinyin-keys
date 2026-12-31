@@ -11,11 +11,40 @@ import kotlinx.coroutines.withContext
 // functions", written outside the class but called as if they were inside it
 // (they use the service's state, which lives in PinyinKeysService.kt).
 
-internal fun PinyinKeysService.typeEmoji(e: String) {
-    typeText(e)
+internal fun PinyinKeysService.typeEmoji(e: String) = typeEmojiBurst(e, 1)
+
+/**
+ * Inserts [count] copies of emoji [e] in a single InputConnection commit with zero
+ * blocking getCursorCapsMode() IPC round trips, keeping heavy chat apps lag-free
+ * even on 500-emoji bursts.
+ */
+internal fun PinyinKeysService.typeEmojiBurst(e: String, count: Int) {
+    val n = count.coerceIn(1, MAX_EMOJI_BURST)
+    val payload = if (n == 1) e else e.repeat(n)
+    showPasteChip.value = false
+    if (rawKeyField) { sendRaw(payload); return }
+    if (practiceTyped(e)) return
+    val ic = currentInputConnection ?: return
+    val isChinese = chinese.value && !sensitiveField.value
+    if (!isChinese) clearAssist()
+    if (isChinese) {
+        if (composing.value.isNotEmpty()) commitFirstCandidate()
+        ic.commitText(payload, 1)
+        refreshGuided()
+    } else {
+        glided = null
+        autoSpaced = false
+        lastAutocorrect = null
+        suggestJob?.cancel()
+        if (currentWord.isNotEmpty()) finishWord(ic, autocorrectOnly = false)
+        prevNonWord = null
+        suggestions.value = emptyList()
+        ic.commitText(payload, 1)
+    }
+    if (recentEmoji.value.firstOrNull() == e) return
     val updated = (listOf(e) + (recentEmoji.value - e)).take(32)
     recentEmoji.value = updated
-    lifecycleScope.launch(Dispatchers.IO) { Settings(this@typeEmoji).recentEmoji = updated }
+    lifecycleScope.launch(Dispatchers.IO) { Settings(this@typeEmojiBurst).recentEmoji = updated }
 }
 
 /**

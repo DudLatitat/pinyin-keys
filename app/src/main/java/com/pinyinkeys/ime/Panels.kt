@@ -1,6 +1,13 @@
 package com.pinyinkeys.ime
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +35,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Backspace
@@ -54,24 +63,46 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** Which panel replaces the letter keys. */
 enum class Panel { Keys, Tools, Emoji, Clipboard, Edit }
@@ -516,6 +547,85 @@ fun EmojiSearchBar(query: String, onEmoji: (String) -> Unit, onClose: () -> Unit
     }
 }
 
+/** Maximum number of emoji a single continuous hold-to-spam burst can emit. */
+internal const val MAX_EMOJI_BURST = 500
+
+/**
+ * Exponentially accelerating repeat delay for emoji hold-to-spam:
+ * starts calm (180ms) so short bursts of 2–3 are easy to control, then ramps smoothly
+ * to hyperspeed (16ms) as you hold all the way up to [MAX_EMOJI_BURST].
+ */
+internal fun emojiRepeatDelayMs(count: Int): Long {
+    if (count <= 1) return 180L
+    val floor = when {
+        count >= 300 -> 16L
+        count >= 150 -> 18L
+        count >= 50 -> 20L
+        else -> 22L
+    }
+    return (180.0 * 0.82.pow((count - 1).toDouble())).toLong().coerceIn(floor, 180L)
+}
+
+/**
+ * Batch size per tick at high counts so holding climbs smoothly to 500 in ~4–5 seconds
+ * without flooding Android's InputConnection with 500 separate IPC calls.
+ */
+internal fun emojiBurstStep(count: Int): Int = when {
+    count >= 300 -> 6
+    count >= 150 -> 4
+    count >= 50 -> 2
+    else -> 1
+}
+
+/** Visual heat tier (0..4) driving the flashy combo counter's colors, sparks, and bounce. */
+internal fun emojiHeatTier(count: Int): Int = when {
+    count >= 250 -> 4 // Godmode / MAX (up to 500): prismatic overdrive + double echoes
+    count >= 100 -> 3 // Hyperdrive: electric violet-cyan + 12-spark starburst
+    count >= 30 -> 2  // Blazing: neon magenta/orange + flying echoes
+    count >= 10 -> 1  // Hot: amber/gold + sparks
+    else -> 0         // Warm-up: theme accent pop
+}
+
+/** Shared state for the floating hold-to-spam combo badge above the emoji grid. */
+private class EmojiBurstState {
+    var emoji by mutableStateOf("")
+    var count by mutableIntStateOf(0)
+    var active by mutableStateOf(false)
+    var visible by mutableStateOf(false)
+    /** Anchor in grid-local px (center X and top Y of the held emoji cell). */
+    var anchorCenterX by mutableFloatStateOf(0f)
+    var anchorTopY by mutableFloatStateOf(0f)
+    var gridOriginX by mutableFloatStateOf(0f)
+    var gridOriginY by mutableFloatStateOf(0f)
+    var gridWidthPx by mutableFloatStateOf(0f)
+    private var dismissJob: Job? = null
+
+    fun tick(emoji: String, count: Int, cellCenterWinX: Float, cellTopWinY: Float) {
+        dismissJob?.cancel()
+        this.emoji = emoji
+        this.count = count
+        this.anchorCenterX = cellCenterWinX - gridOriginX
+        this.anchorTopY = cellTopWinY - gridOriginY
+        this.active = true
+        this.visible = true
+    }
+
+    fun release(scope: kotlinx.coroutines.CoroutineScope) {
+        active = false
+        dismissJob?.cancel()
+        dismissJob = scope.launch {
+            delay(280)
+            visible = false
+        }
+    }
+
+    fun clear() {
+        dismissJob?.cancel()
+        active = false
+        visible = false
+    }
+}
+
 /**
  * Big emoji grid (8 per row on a phone), filling the key area.
  * The "Recent" tab freezes its displayed order while you stay on it so tapping an emoji
@@ -523,12 +633,30 @@ fun EmojiSearchBar(query: String, onEmoji: (String) -> Unit, onClose: () -> Unit
  * the emoji panel refreshes the order.
  */
 @Composable
-fun EmojiGrid(selected: Int, recent: List<String>, onEmoji: (String) -> Unit) {
+fun EmojiGrid(
+    selected: Int,
+    recent: List<String>,
+    onEmoji: (String) -> Unit,
+    onEmojiBurst: (String, Int) -> Unit = { e, n -> repeat(n) { onEmoji(e) } },
+) {
     val kb = LocalKb.current
     val tab = EMOJI_TABS[selected.coerceIn(0, EMOJI_TABS.lastIndex)]
     val frozenRecent = remember(selected) { recent }
     val items = if (tab.name == "Recent") frozenRecent else tab.items
-    Box(Modifier.fillMaxWidth().height(PANEL_HEIGHT)) {
+    val burst = remember { EmojiBurstState() }
+    DisposableEffect(selected) { onDispose { burst.clear() } }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(PANEL_HEIGHT)
+            .onGloballyPositioned { c ->
+                val pos = c.positionInWindow()
+                burst.gridOriginX = pos.x
+                burst.gridOriginY = pos.y
+                burst.gridWidthPx = c.size.width.toFloat()
+            },
+    ) {
         if (items.isEmpty()) {
             Text(
                 "Emoji you use will show up here.",
@@ -538,7 +666,10 @@ fun EmojiGrid(selected: Int, recent: List<String>, onEmoji: (String) -> Unit) {
             )
         }
         LazyVerticalGrid(columns = GridCells.Adaptive(44.dp), modifier = Modifier.fillMaxSize()) {
-            items(items, key = { it }) { e -> EmojiCell(e, onEmoji) }
+            items(items, key = { it }) { e -> EmojiCell(e, burst, onEmoji, onEmojiBurst) }
+        }
+        if (burst.visible && burst.count > 0) {
+            EmojiBurstOverlay(burst)
         }
     }
 }
@@ -586,40 +717,302 @@ fun EmoticonGrid(selected: Int, onEmoticon: (String) -> Unit) {
 }
 
 /**
- * One emoji. Tap: type it once. Hold: type it, then keep repeating until you let go.
- * Scrolling the grid cancels the press, so swiping doesn't type anything.
+ * One emoji. Tap: type it once. Hold: accelerating rapid-fire burst with a flashy floating
+ * combo counter right above your finger. Scrolling the grid cancels the press cleanly.
  */
 @Composable
-private fun EmojiCell(e: String, onEmoji: (String) -> Unit) {
+private fun EmojiCell(
+    e: String,
+    burst: EmojiBurstState,
+    onEmoji: (String) -> Unit,
+    onEmojiBurst: (String, Int) -> Unit,
+) {
+    val kb = LocalKb.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val latest by androidx.compose.runtime.rememberUpdatedState(onEmoji)
+    val latestBurst by androidx.compose.runtime.rememberUpdatedState(onEmojiBurst)
     val view = LocalView.current
     val latestFeedback by androidx.compose.runtime.rememberUpdatedState(LocalFeedback.current)
+    var cellCenterWinX by remember { mutableFloatStateOf(0f) }
+    var cellTopWinY by remember { mutableFloatStateOf(0f) }
+    var pressing by remember { mutableStateOf(false) }
+
+    val cellScale by animateFloatAsState(
+        targetValue = if (pressing) 1.18f else 1f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
+        label = "emojiPress",
+    )
+
     Box(
-        Modifier.height(48.dp).pointerInput(e) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
-                var held = false
-                val repeat = scope.launch {
-                    delay(400)
-                    held = true
-                    while (true) {
+        Modifier
+            .height(48.dp)
+            .onGloballyPositioned { c ->
+                val pos = c.positionInWindow()
+                cellCenterWinX = pos.x + c.size.width / 2f
+                cellTopWinY = pos.y
+            }
+            .pointerInput(e) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var held = false
+                    var burstCount = 0
+                    var committed = false
+                    val repeat = scope.launch {
+                        delay(280)
+                        held = true
+                        pressing = true
+                        var lastHapticAt = 0L
+                        while (burstCount < MAX_EMOJI_BURST) {
+                            val step = minOf(emojiBurstStep(burstCount), MAX_EMOJI_BURST - burstCount)
+                            burstCount += step
+                            val now = android.os.SystemClock.uptimeMillis()
+                            // Keep haptics crisp during hyperspeed; always pulse on hitting MAX.
+                            if (burstCount == MAX_EMOJI_BURST || now - lastHapticAt >= 55L) {
+                                keyTap(view, latestFeedback)
+                                lastHapticAt = now
+                            }
+                            // Only animate the counter while holding; commit in ONE single IPC
+                            // batch on release (or MAX) so heavy chat apps never lag!
+                            burst.tick(e, burstCount, cellCenterWinX, cellTopWinY)
+                            if (burstCount >= MAX_EMOJI_BURST) {
+                                committed = true
+                                latestBurst(e, burstCount)
+                                break
+                            }
+                            delay(emojiRepeatDelayMs(burstCount))
+                        }
+                    }
+                    val up = waitForUpOrCancellation()
+                    repeat.cancel()
+                    pressing = false
+                    if (held) {
+                        if (!committed && burstCount > 0) {
+                            committed = true
+                            latestBurst(e, burstCount)
+                        }
+                        burst.release(scope)
+                    } else if (up != null) {
                         keyTap(view, latestFeedback)
-                        latest(e)
-                        delay(90)
+                        latest(e) // a normal tap
                     }
                 }
-                val up = waitForUpOrCancellation()
-                repeat.cancel()
-                if (up != null && !held) {
-                    keyTap(view, latestFeedback)
-                    latest(e) // a normal tap
-                }
-            }
-        },
+            },
         contentAlignment = Alignment.Center,
-    ) { Text(e, fontSize = 28.sp) }
+    ) {
+        if (pressing) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(kb.accentMuted),
+            )
+        }
+        Text(
+            e,
+            fontSize = 28.sp,
+            modifier = Modifier.graphicsLayer(scaleX = cellScale, scaleY = cellScale),
+        )
+    }
 }
+
+/**
+ * Flashy floating combo counter anchored right above the held emoji.
+ * Escalates through 4 heat tiers with spring-bouncing tabular numbers, radiating sparks,
+ * and floating mini-emoji echoes as the burst accelerates.
+ */
+@Composable
+private fun EmojiBurstOverlay(burst: EmojiBurstState) {
+    val kb = LocalKb.current
+    val density = LocalDensity.current
+    val count = burst.count
+    val tier = emojiHeatTier(count)
+
+    // Punchy pop animation on every new increment.
+    val pop = remember { Animatable(0f) }
+    LaunchedEffect(count) {
+        pop.snapTo(1f)
+        pop.animateTo(0f, tween(durationMillis = 190, easing = FastOutSlowInEasing))
+    }
+
+    // Smooth fade/scale out when finger lifts after showing final count briefly.
+    val exitAlpha by animateFloatAsState(
+        targetValue = if (burst.active) 1f else 0f,
+        animationSpec = tween(durationMillis = if (burst.active) 60 else 240),
+        label = "burstAlpha",
+    )
+    val exitScale by animateFloatAsState(
+        targetValue = if (burst.active) 1f else 1.28f,
+        animationSpec = tween(durationMillis = if (burst.active) 60 else 240),
+        label = "burstExitScale",
+    )
+
+    // Escalating palette across 5 heat tiers (up to 500 MAX!).
+    val isMax = count >= MAX_EMOJI_BURST
+    val (gradStart, gradEnd, glowColor, borderBrush) = when (tier) {
+        4 -> Quad(
+            Color(0xFFFF006E),
+            Color(0xFFFFBE0B),
+            Color(0xFFFFE600),
+            Brush.linearGradient(listOf(Color(0xFF00F5D4), Color(0xFFFFE600), Color(0xFFFF006E), Color(0xFF8338EC))),
+        )
+        3 -> Quad(
+            Color(0xFF7B2CBF),
+            Color(0xFF00B4D8),
+            Color(0xFF00F0FF),
+            Brush.linearGradient(listOf(Color(0xFF00F5D4), Color(0xFFC77DFF), Color(0xFFFF2A85))),
+        )
+        2 -> Quad(
+            Color(0xFFFF2A6D),
+            Color(0xFFFF6B00),
+            Color(0xFFFF4D6D),
+            Brush.linearGradient(listOf(Color(0xFFFFD166), Color(0xFFFF2A6D))),
+        )
+        1 -> Quad(
+            Color(0xFFFF8C00),
+            Color(0xFFFFB703),
+            Color(0xFFFFA500),
+            Brush.linearGradient(listOf(Color(0xFFFFEA80), Color(0xFFFF6B00))),
+        )
+        else -> Quad(
+            kb.accent,
+            kb.accent.copy(alpha = 0.85f),
+            kb.accent,
+            Brush.linearGradient(listOf(Color.White.copy(alpha = 0.55f), kb.accent)),
+        )
+    }
+    val textColor = if (tier == 0) onAccentColor(kb.accent) else Color.White
+
+    // Dynamic scale + playful alternating wiggle at higher speeds.
+    val baseScale = 1f + tier * 0.045f + if (isMax) 0.06f else 0f
+    val punchScale = (baseScale + pop.value * (0.14f + tier * 0.03f)) * exitScale
+    val tiltDeg = if (tier == 0 || isMax) 0f else (if (count % 2 == 0) 1f else -1f) * (2.5f + tier * 1.6f) * pop.value
+
+    // Position right above the held emoji cell; floats cleanly into the 48dp header space
+    // for top-row emoji so it never clips or hides under the user's thumb.
+    val badgeWidthPx = with(density) { 216.dp.toPx() }
+    val marginPx = with(density) { 4.dp.toPx() }
+    val liftPx = with(density) { 84.dp.toPx() }
+    val minTopPx = with(density) { (-46).dp.toPx() }
+
+    val leftPx = (burst.anchorCenterX - badgeWidthPx / 2f)
+        .coerceIn(marginPx, (burst.gridWidthPx - badgeWidthPx - marginPx).coerceAtLeast(marginPx))
+    val topPx = (burst.anchorTopY - liftPx).coerceAtLeast(minTopPx)
+
+    Box(
+        modifier = Modifier
+            .zIndex(20f)
+            .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
+            .size(width = 216.dp, height = 108.dp)
+            .graphicsLayer(alpha = exitAlpha),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Radiating halo & sparks behind the combo pill.
+        Canvas(Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val pulse = 1f - pop.value // 0 -> 1 outward wave
+            val haloRadius = (28.dp.toPx() + tier * 5.dp.toPx()) + pulse * 20.dp.toPx()
+            drawCircle(
+                color = glowColor.copy(alpha = (0.34f + tier * 0.07f) * pop.value),
+                radius = haloRadius,
+                center = center,
+            )
+            // Sparkling confetti dots shooting outward on each burst beat.
+            val sparkCount = when (tier) {
+                0 -> 4
+                1 -> 6
+                2 -> 8
+                3 -> 12
+                else -> 16
+            }
+            val angleOffset = (count * 0.55f)
+            for (i in 0 until sparkCount) {
+                val angle = angleOffset + (i * (2.0 * Math.PI / sparkCount)).toFloat()
+                val dist = (24.dp.toPx() + pulse * (24.dp.toPx() + tier * 5.dp.toPx()))
+                val pt = Offset(center.x + cos(angle) * dist, center.y + sin(angle) * dist)
+                val sparkRadius = (2.2.dp.toPx() + tier * 0.45.dp.toPx()) * (1f - pulse * 0.55f)
+                val sparkColor = when {
+                    tier >= 4 && i % 3 == 0 -> Color(0xFF00F5D4)
+                    tier >= 3 && i % 2 == 0 -> Color(0xFF00F0FF)
+                    i % 2 == 0 -> Color(0xFFFFEA00)
+                    else -> glowColor
+                }
+                drawCircle(
+                    color = sparkColor.copy(alpha = (1f - pulse) * 0.92f),
+                    radius = sparkRadius,
+                    center = pt,
+                )
+            }
+        }
+
+        // Floating mini-emoji echoes popping upward at Tier 2+ (double echoes at Tier 4!).
+        if (tier >= 2) {
+            val drift = 1f - pop.value
+            val echoOffsetX = with(density) { (if (count % 2 == 0) 44.dp else (-44).dp).toPx() }
+            val echoOffsetY = with(density) { (-22.dp - (drift * 22f).dp).toPx() }
+            Text(
+                burst.emoji,
+                fontSize = 15.sp,
+                modifier = Modifier.graphicsLayer(
+                    translationX = echoOffsetX,
+                    translationY = echoOffsetY,
+                    alpha = (1f - drift) * 0.9f,
+                    rotationZ = if (count % 2 == 0) 14f else -14f,
+                ),
+            )
+            if (tier >= 4) {
+                Text(
+                    burst.emoji,
+                    fontSize = 14.sp,
+                    modifier = Modifier.graphicsLayer(
+                        translationX = -echoOffsetX * 0.9f,
+                        translationY = echoOffsetY * 1.15f,
+                        alpha = (1f - drift) * 0.85f,
+                        rotationZ = if (count % 2 == 0) -18f else 18f,
+                    ),
+                )
+            }
+        }
+
+        // Main flashy pill badge: bouncing emoji + bold italic tabular ×N counter.
+        val pillShape = RoundedCornerShape(999.dp)
+        val label = when {
+            isMax -> "×$MAX_EMOJI_BURST MAX!"
+            tier >= 3 -> "×$count!"
+            else -> "×$count"
+        }
+        Row(
+            modifier = Modifier
+                .graphicsLayer(
+                    scaleX = punchScale,
+                    scaleY = punchScale,
+                    rotationZ = tiltDeg,
+                )
+                .shadow(elevation = (8 + tier * 2).dp, shape = pillShape, ambientColor = glowColor, spotColor = glowColor)
+                .clip(pillShape)
+                .background(Brush.horizontalGradient(listOf(gradStart, gradEnd)))
+                .border(width = if (tier >= 2) 1.75.dp else 1.dp, brush = borderBrush, shape = pillShape)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                burst.emoji,
+                fontSize = (23 + tier).sp,
+            )
+            Text(
+                text = label,
+                fontSize = (19 + tier).sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontStyle = FontStyle.Italic,
+                color = textColor,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 /** Top bar while the clipboard panel is open. */
 @Composable

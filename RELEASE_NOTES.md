@@ -4,6 +4,16 @@ A personal Android keyboard that shows Chinese and pinyin for the English you ty
 Pinyin Keys in the system keyboard settings. Add an API key in the Pinyin Keys app
 (DeepSeek via OpenRouter, OpenAI, Google Gemini, Qwen, or any OpenAI-compatible relay).
 
+## New in 1.13.2
+- **Accelerating emoji hold-to-spam with flashy combo counter (up to ×500):** Hold down any
+  emoji to ramp up smoothly from calm bursts to hyperspeed up to `×500 MAX!`, accompanied
+  by a floating 5-tier combo counter right above your thumb with bouncing tabular numbers,
+  radiating starburst sparks, and flying mini-emoji echoes.
+- **Zero-lag emoji bursts in heavy chat apps:** Holding an emoji animates purely on the
+  keyboard and commits the entire burst in a single `InputConnection.commitText` call on
+  release (or at `×500`), eliminating repeated blocking `getCursorCapsMode()` round-trips
+  and redundant encrypted disk writes.
+
 ## New in 1.13.1
 - **No hallucinated emojis in translations:** Explicitly forbids adding emojis unless they
   appear in your original message, backed by a deterministic post-filter during both live
