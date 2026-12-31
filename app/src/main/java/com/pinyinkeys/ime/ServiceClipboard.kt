@@ -16,7 +16,7 @@ internal fun PinyinKeysService.typeEmoji(e: String) = typeEmojiBurst(e, 1)
 /**
  * Inserts [count] copies of emoji [e] in a single InputConnection commit with zero
  * blocking getCursorCapsMode() IPC round trips, keeping heavy chat apps lag-free
- * even on 500-emoji bursts.
+ * even on 99-emoji bursts.
  */
 internal fun PinyinKeysService.typeEmojiBurst(e: String, count: Int) {
     val n = count.coerceIn(1, MAX_EMOJI_BURST)

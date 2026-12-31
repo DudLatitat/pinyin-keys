@@ -243,27 +243,26 @@ class KeyboardLogicTest {
 
     @Test
     fun emojiBurstAcceleratesSmoothlyAndEscalatesHeatTiers() {
-        assertEquals(500, MAX_EMOJI_BURST)
+        assertEquals(99, MAX_EMOJI_BURST)
         val d1 = emojiRepeatDelayMs(1)
         val d5 = emojiRepeatDelayMs(5)
         val d10 = emojiRepeatDelayMs(10)
-        val d300 = emojiRepeatDelayMs(300)
+        val d70 = emojiRepeatDelayMs(70)
         assertEquals(180L, d1)
-        assertTrue("Delay should speed up as count increases ($d1 -> $d5 -> $d10 -> $d300)", d1 > d5 && d5 > d10 && d10 > d300)
-        assertEquals(16L, d300)
+        assertTrue("Delay should speed up as count increases ($d1 -> $d5 -> $d10 -> $d70)", d1 > d5 && d5 > d10 && d10 > d70)
+        assertEquals(18L, d70)
 
         assertEquals(1, emojiBurstStep(1))
-        assertEquals(2, emojiBurstStep(50))
-        assertEquals(4, emojiBurstStep(150))
-        assertEquals(6, emojiBurstStep(300))
+        assertEquals(2, emojiBurstStep(30))
+        assertEquals(3, emojiBurstStep(70))
 
         assertEquals(0, emojiHeatTier(1))
-        assertEquals(0, emojiHeatTier(9))
-        assertEquals(1, emojiHeatTier(10))
-        assertEquals(2, emojiHeatTier(30))
-        assertEquals(3, emojiHeatTier(100))
-        assertEquals(4, emojiHeatTier(250))
-        assertEquals(4, emojiHeatTier(500))
+        assertEquals(0, emojiHeatTier(4))
+        assertEquals(1, emojiHeatTier(5))
+        assertEquals(2, emojiHeatTier(15))
+        assertEquals(3, emojiHeatTier(35))
+        assertEquals(4, emojiHeatTier(70))
+        assertEquals(4, emojiHeatTier(99))
     }
 
     private fun loadNgramModel(): NgramModel {

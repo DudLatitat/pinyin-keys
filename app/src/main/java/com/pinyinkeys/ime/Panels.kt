@@ -548,42 +548,40 @@ fun EmojiSearchBar(query: String, onEmoji: (String) -> Unit, onClose: () -> Unit
 }
 
 /** Maximum number of emoji a single continuous hold-to-spam burst can emit. */
-internal const val MAX_EMOJI_BURST = 500
+internal const val MAX_EMOJI_BURST = 99
 
 /**
  * Exponentially accelerating repeat delay for emoji hold-to-spam:
- * starts calm (180ms) so short bursts of 2–3 are easy to control, then ramps smoothly
- * to hyperspeed (16ms) as you hold all the way up to [MAX_EMOJI_BURST].
+ * starts calm (180ms) so short bursts of 2–4 are easy to control, then ramps smoothly
+ * to hyperspeed (18ms) as you hold up to [MAX_EMOJI_BURST].
  */
 internal fun emojiRepeatDelayMs(count: Int): Long {
     if (count <= 1) return 180L
     val floor = when {
-        count >= 300 -> 16L
-        count >= 150 -> 18L
-        count >= 50 -> 20L
+        count >= 70 -> 18L
+        count >= 30 -> 20L
         else -> 22L
     }
     return (180.0 * 0.82.pow((count - 1).toDouble())).toLong().coerceIn(floor, 180L)
 }
 
 /**
- * Batch size per tick at high counts so holding climbs smoothly to 500 in ~4–5 seconds
- * without flooding Android's InputConnection with 500 separate IPC calls.
+ * Batch size per tick at high counts so holding climbs smoothly to 99 in ~3 seconds
+ * and commits in a single InputConnection batch on release.
  */
 internal fun emojiBurstStep(count: Int): Int = when {
-    count >= 300 -> 6
-    count >= 150 -> 4
-    count >= 50 -> 2
+    count >= 70 -> 3
+    count >= 30 -> 2
     else -> 1
 }
 
 /** Visual heat tier (0..4) driving the flashy combo counter's colors, sparks, and bounce. */
 internal fun emojiHeatTier(count: Int): Int = when {
-    count >= 250 -> 4 // Godmode / MAX (up to 500): prismatic overdrive + double echoes
-    count >= 100 -> 3 // Hyperdrive: electric violet-cyan + 12-spark starburst
-    count >= 30 -> 2  // Blazing: neon magenta/orange + flying echoes
-    count >= 10 -> 1  // Hot: amber/gold + sparks
-    else -> 0         // Warm-up: theme accent pop
+    count >= 70 -> 4 // Overdrive / MAX (up to 99): prismatic glow + double echoes
+    count >= 35 -> 3 // Hyperdrive: electric violet-cyan + 12-spark starburst
+    count >= 15 -> 2 // Blazing: neon magenta/orange + flying echo
+    count >= 5 -> 1  // Hot: amber/gold + sparks
+    else -> 0        // Warm-up: theme accent pop
 }
 
 /** Shared state for the floating hold-to-spam combo badge above the emoji grid. */
